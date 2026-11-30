@@ -1,0 +1,55 @@
+{
+  "discussionId": "9cce8139-5c1d-4a55-bb3a-c60d295ef647",
+  "status": "READY_FOR_USER_REVIEW",
+  "completedAtUtc": "2026-11-28T19:50:01.258955+00:00",
+  "completedAtIstanbul": "2026-11-28T22:50:01+03:00",
+  "deliveredDate": "2026-11-30",
+  "userApproved": false,
+  "applicationDevelopmentStarted": false,
+  "reviewedContextCommit": "80456ab54a32ea3c772998bd1c4c2fd557b23866",
+  "contextSha256": "912a531f8b4f8bd3c9236b0a214827309b49c7667083b766b3b42d9188ef9536",
+  "stageHashFormat": "SHA-256 of UTF-8 message text stored in coordination SQLite; exported Windows text-file bytes can use different newlines.",
+  "stages": [
+    {
+      "stage": 1,
+      "role": "cursor",
+      "completedAtUtc": "2026-11-28T19:43:48.435453+00:00",
+      "characters": 9356,
+      "sha256": "d3987790d57722ccd2ff03072bfce475a44039b605f05abc5639bf0d6c002608"
+    },
+    {
+      "stage": 2,
+      "role": "codex",
+      "completedAtUtc": "2026-11-28T19:46:08.355999+00:00",
+      "characters": 16319,
+      "sha256": "66f754c04282ca0672a127fc94f625dcc3820fac1ad421bec72d663fa2dad540"
+    },
+    {
+      "stage": 3,
+      "role": "cursor",
+      "completedAtUtc": "2026-11-28T19:48:05.014459+00:00",
+      "characters": 7222,
+      "sha256": "276bc3cc7d1718a862a217658c122b6d94bda3cd981b365bbd37fb62664f7717"
+    },
+    {
+      "stage": 4,
+      "role": "codex",
+      "completedAtUtc": "2026-11-28T19:50:01.255847+00:00",
+      "characters": 15473,
+      "sha256": "3388cf708e570e869688ee276559c4ccad86fe9a20b5551cf0396d6b31423187"
+    }
+  ],
+  "firstStageRecovery": "Original CreatePlan text recovered from the matching successful Cursor transcript; provenance is recorded in local coordination events.",
+  "serviceTests": {
+    "passed": 21,
+    "applicationAcceptanceTests": false
+  },
+  "limitations": [
+    "No new application build or live UNC/AD/SMB acceptance run",
+    "Codex local commands were blocked; fixed source context provided",
+    "Cursor reported web fetch denied; current-source verification supplied by Codex"
+  ],
+  "preparedDate": "2026-11-29",
+  "mainHeadAtDelivery": "a232eca2e7a98e1f760b55a9d92b2a62dd82e118",
+  "latestMainAcceptanceVerified": false
+}

@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## COORD-004 — 2026-11-30 — tamamlanan ortak araştırmanın incelemeye sunulması
+
+- Araştırma 28 Kasım 2026 22:50 (Türkiye) tarihinde tamamlandı; durum READY_FOR_USER_REVIEW, 4/4 tur. Bu ortak plan için kullanıcı onayı yok.
+- Gerçek çıktı uzunlukları: Cursor 9356, Codex 16319, Cursor 7222, Codex 15473 karakter. İlk plan, aynı başarıyla biten Cursor oturumundaki özgün CreatePlan kaydından kurtarıldı; diğer yanıtlar doğrudan metindir.
+- discussions/2026-11-28-cursor-codex/: öneri, tam yanıtlar ve zaman/hash kanıtı eklendi. Ham CLI günlükleri, yerel kişisel yollar ve kimlik bilgileri paylaşılmadı.
+- 28 Kasım'daki 80456ab kaynak bağlamı kullanıldı. 30 Kasım'da PR #1 birleştirildi ve main daha yeni revizyonlar içeriyor; eski bulgular yeni main için açık hata veya kabul kanıtı sayılmaz.
+- İlk dar öneri: güncel kodda F-001/F-002 risklerini yeniden üretme, yalnız doğrulanan veri doğruluğu sorunlarını düzeltme. Formül ve yeni yetki servisi seçilmedi; mevcut işletim sınırları korunur.
+- Yalnız belgeler eklendi. Talep Kontrol uygulama kaynakları/dağıtımı değiştirilmedi. Yeni uygulama build/ZIP/UNC/AD kabul koşumu yapılmadı; servisin geçmiş 21 testi bu kabulün yerine geçmez.
+
 ## KAYIT-001 — 2026-11-30 — Kesin Kayıt sayfası (ZMM048’siz hydrate)
 
 - Kullanıcı (Halit): MB51 sonrası ZMM048’den düşen rezervasyon için «Getir» çalışmıyor; Karar Destek altında kesin kayıt yolu.
