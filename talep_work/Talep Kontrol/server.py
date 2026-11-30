@@ -1459,6 +1459,30 @@ def _serialize_source_info(info):
     return {'files':keep,'acceptedDigest':_source_digest(info),'acceptedAt':datetime.now().astimezone().isoformat()}
 
 
+def _normalize_kesif_roles_in_sources(sources):
+    """Ensure KESIFLER files expose T/K/B/L so ops/grid health sees TESIS/KET/BAKIM/LED."""
+    if not sources:return sources
+    info=(sources or {}).get('KESIFLER')
+    if not info:return sources
+    files=[]
+    changed=False
+    for f in info.get('files') or []:
+        nf=dict(f)
+        role=indexed_engine.kesif_file_role(nf)
+        if role and str(nf.get('role') or '').upper()!=role:
+            nf['role']=role;changed=True
+        if role:
+            sheet=str(nf.get('sheet') or '')
+            if sheet.upper() in ('','KESIFLER','KESIF_DATA','KESIF_TANIMSIZ','KESIF_KARMA'):
+                nf['sheet']=_sheet_name('KESIFLER',role,Path(nf.get('path') or ''));changed=True
+        files.append(nf)
+    if not changed:
+        return sources
+    out=dict(sources)
+    out['KESIFLER']={**info,'files':files}
+    return out
+
+
 def _deserialize_source_info(source, rec, *, light=False):
     if not rec:return None
     files=[];relocated=False
@@ -1497,9 +1521,15 @@ def _deserialize_source_info(source, rec, *, light=False):
         if meta_files:
             mt=_source_info_from_files_meta(source, meta_files, origin)
             if mt:merged.extend(mt['files'])
-        return _source_info_from_files_meta(source, merged, origin) if merged else None
-    info = _source_info_from_files(source, files, origin)
-    return info if info and len(info['files']) == len(files) else None
+        info=_source_info_from_files_meta(source, merged, origin) if merged else None
+    else:
+        info = _source_info_from_files(source, files, origin)
+        if not (info and len(info['files']) == len(files)):
+            info=None
+    if info and source=='KESIFLER':
+        normalized=_normalize_kesif_roles_in_sources({'KESIFLER':info}).get('KESIFLER')
+        return normalized or info
+    return info
 
 
 def _source_file_revision(path):
@@ -4357,6 +4387,7 @@ def _rebuild_engine(sources=None, changed_sources=None, row_diffs=None):
                 _,sources,missing=source_snapshot_cached(force=False, light=False)
             if missing:
                 raise RuntimeError('Eksik kaynak bulundu: '+', '.join(missing))
+        sources=_normalize_kesif_roles_in_sources(sources or {})
         try:
             result=indexed_engine.build_engine(
                 APP_DIR, sources or {}, build_parquet=True,
@@ -4513,8 +4544,7 @@ def _kesif_context_rows(dy, materials):
     if not info:raise FileNotFoundError('KESIFLER CSV kaynağı bulunamadı')
     agg={}
     for f in info.get('files') or []:
-        role=str(f.get('role') or '').upper()
-        code=role if role in ('T','K','B','L') else ''
+        code=indexed_engine.kesif_file_role(f)
         with _open_public_csv(f) as fh:
             reader=csv.reader(fh,delimiter=f.get('delimiter') or ';')
             start=max(0,int(f.get('headerRow') or 0));headers=None;idx={}
@@ -4530,6 +4560,10 @@ def _kesif_context_rows(dy, materials):
                 mat=str(_cell(row,idx.get('material',-1))).strip()
                 if mat not in material_set:continue
                 row_code=code or _work_code(_cell(row,idx.get('work_type',-1)))
+                if row_code not in ('T','K','B','L'):
+                    for col in ('group_desc','project_name'):
+                        row_code=indexed_engine.kesif_role_from_text(_cell(row,idx.get(col,-1)))
+                        if row_code in ('T','K','B','L'):break
                 if row_code not in ('T','K','B','L'):continue
                 project=str(_cell(row,idx.get('project_name',-1))).strip() if row_code=='T' else ''
                 k=(row_code,row_dy,project,mat) if row_code=='T' else (row_code,row_dy,'',mat)
@@ -4616,10 +4650,18 @@ def _normalized_rows(source):
                     d={'uy':str(_cell(row,indexes['plant'])).strip(),'dy':str(_cell(row,indexes['storage'])).strip(),'dyDesc':str(_cell(row,indexes['storage_desc'])).strip(),'main':_number(_cell(row,indexes['guarantee_main'])),'cash':_number(_cell(row,indexes['guarantee_cash'])),'manual':_number(_cell(row,indexes['guarantee_manual'])),'stockValue':_number(_cell(row,indexes['z98_stock_value'])),'available':_number(_cell(row,indexes['z98_available']))}
                     if d['uy'] and d['dy']:out.append(d)
                 elif source=='KESIFLER':
-                    role=str(f.get('role') or '')
-                    code=role if role in ('T','K','B','L') else _work_code(_cell(row,indexes['work_type']))
+                    file_role=indexed_engine.kesif_file_role(f)
+                    code=file_role if file_role in ('T','K','B','L') else _work_code(_cell(row,indexes['work_type']))
+                    if code not in ('T','K','B','L'):
+                        for col in ('group_desc','project_name'):
+                            code=indexed_engine.kesif_role_from_text(_cell(row,indexes[col]))
+                            if code in ('T','K','B','L'):break
+                    if code not in ('T','K','B','L'):continue
                     planned=_number(_cell(row,indexes['planned']))
-                    d={'workCode':code,'sheet':str(f.get('sheet') or role or 'KESIFLER'),'rowNo':i+1,'dy':str(_cell(row,indexes['depot_code'])).strip() or str(_cell(row,indexes['storage'])).strip(),'groupNo':str(_cell(row,indexes['group_no'])).strip(),'groupDesc':str(_cell(row,indexes['group_desc'])).strip(),'contractor':str(_cell(row,indexes['company'])).strip(),'project':str(_cell(row,indexes['project_name'])).strip(),'materialCode':str(_cell(row,indexes['material'])).strip(),'materialDesc':str(_cell(row,indexes['material_desc'])).strip(),'uom':str(_cell(row,indexes['uom'])).strip(),'planned':planned,'given':0.0,'remaining':planned}
+                    sheet=str(f.get('sheet') or '')
+                    if sheet.upper() in ('','KESIFLER','KESIF_DATA','KESIF_TANIMSIZ','KESIF_KARMA'):
+                        sheet=_sheet_name('KESIFLER',code,Path(f.get('path') or ''))
+                    d={'workCode':code,'sheet':sheet,'rowNo':i+1,'dy':str(_cell(row,indexes['depot_code'])).strip() or str(_cell(row,indexes['storage'])).strip(),'groupNo':str(_cell(row,indexes['group_no'])).strip(),'groupDesc':str(_cell(row,indexes['group_desc'])).strip(),'contractor':str(_cell(row,indexes['company'])).strip(),'project':str(_cell(row,indexes['project_name'])).strip(),'materialCode':str(_cell(row,indexes['material'])).strip(),'materialDesc':str(_cell(row,indexes['material_desc'])).strip(),'uom':str(_cell(row,indexes['uom'])).strip(),'planned':planned,'given':0.0,'remaining':planned}
                     if d['materialCode']:out.append(d)
     # Arama metnini bir kez üret; her tuş vuruşunda tekrar normalize etme.
     if source=='MB51':
@@ -5267,9 +5309,18 @@ class Handler(BaseHTTPRequestHandler):
             monitor=str((q.get('monitor') or ['0'])[0]).lower() in ('1','true','yes')
             light=str((q.get('light') or ['0'])[0]).lower() in ('1','true','yes') or monitor
             auto_accept_results=[]
-            # [9] monitor: stamp-only — damga aynıysa full UNC refresh yok
+            # [9] monitor: stamp-only — damga aynıysa full UNC refresh yok.
+            # Never call non-light source_snapshot_cached here: cache TTL 30s +
+            # client poll 60s used to sync-scan UNC every minute → MONITOR timeout
+            # while engine was already READY / sourceAccess OK.
             if monitor:
-                cfg0, sources0, missing0 = source_snapshot_cached(force=False)
+                with _SNAPSHOT_LOCK:
+                    cached0 = _SNAPSHOT_CACHE.get('value')
+                if cached0 is not None:
+                    cfg0, sources0, missing0 = cached0
+                else:
+                    cfg0, sources0, missing0 = source_snapshot_cached(force=False, light=True)
+                sources0 = _normalize_kesif_roles_in_sources(sources0)
                 unchanged, stamp = revision_runtime.monitor_stamp_unchanged(sources0)
                 if unchanged:
                     engine0=_engine_snapshot(sources0)
@@ -5292,7 +5343,7 @@ class Handler(BaseHTTPRequestHandler):
                         'sourceAccess': access0, 'recordSecurity': record_security_status(),
                         'autoAccept': [], 'silentActiveAccept': revision_runtime.pending_auto_accept_enabled(cfg0),
                     })
-                # Damga değişti → gerçek tarama
+                # Damga gerçekten değişti → async UNC (HTTP asla beklemez)
                 force=True
             # force/monitor-changed: NEVER block HTTP on UNC — async pipeline.
             # light=1: ACTIVE disk only. Sync force was hanging WebView polls

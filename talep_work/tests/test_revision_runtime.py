@@ -48,6 +48,15 @@ class MonitorStampTests(unittest.TestCase):
         u3, _ = rr.monitor_stamp_unchanged(sources2, ttl_sec=60)
         self.assertFalse(u3)
 
+    def test_same_stamp_stays_unchanged_after_ttl(self):
+        """Halit: 60s poll must not treat expired TTL as stamp change."""
+        sources = {'MB52': {'size': 10, 'lastModified': 1, 'files': [{'name': 'a.csv', 'size': 10, 'lastModified': 1, 'role': 'T'}]}}
+        self.assertFalse(rr.monitor_stamp_unchanged(sources, ttl_sec=0.01)[0])
+        self.assertTrue(rr.monitor_stamp_unchanged(sources, ttl_sec=0.01)[0])
+        time.sleep(0.03)
+        unchanged, _ = rr.monitor_stamp_unchanged(sources, ttl_sec=0.01)
+        self.assertTrue(unchanged)
+
 
 class DiagnosisTests(unittest.TestCase):
     def test_diagnosis_includes_engine_and_release(self):
