@@ -273,8 +273,10 @@ function emptyBootSnapshot(reason){
 async function fetchSnapshot(forceScan=false, light=false){
   // Light/boot: local ACTIVE only — server must not touch UNC. Keep a generous
   // client ceiling for cold Python start; force UNC may take many minutes.
+  // Ctrl+Q İptal shares this AbortController (diagAbortCtl).
   const ms=forceScan?600000:(light?45000:45000);
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),ms);
+  diagAbortCtl=ctl;
   try{
     const qs=[];
     if(forceScan)qs.push('refresh=1');
@@ -284,9 +286,15 @@ async function fetchSnapshot(forceScan=false, light=false){
     if(!r.ok)throw new Error(`Yerel veri servisi yanıt vermedi (${r.status}).`);
     return await r.json();
   }catch(e){
-    if(e?.name==='AbortError')throw new Error(forceScan?'Ağ kaynak taraması 10 dakikayı aştı. Bağlantı/UNC paylaşımını kontrol edin; mevcut yerel indeks kullanılmaya devam eder.':(light?'Hafif kaynak meta 45 sn içinde gelmedi.':'CSV kaynak taraması 45 saniyeyi aştı. Veri klasörünü kontrol edin.'));
+    if(e?.name==='AbortError'){
+      if(diagCancelRequested)throw new Error('İşlem kullanıcı tarafından iptal edildi.');
+      throw new Error(forceScan?'Ağ kaynak taraması 10 dakikayı aştı. Bağlantı/UNC paylaşımını kontrol edin; mevcut yerel indeks kullanılmaya devam eder.':(light?'Hafif kaynak meta 45 sn içinde gelmedi.':'CSV kaynak taraması 45 saniyeyi aştı. Veri klasörünü kontrol edin.'));
+    }
     throw e;
-  }finally{clearTimeout(timer)}
+  }finally{
+    clearTimeout(timer);
+    if(diagAbortCtl===ctl)diagAbortCtl=null;
+  }
 }
 
 
@@ -368,6 +376,9 @@ const sourceOpsLog=[];
 const diagTasks=new Map();
 let diagConsoleOpen=false;
 let diagTaskTimer=null;
+let diagAbortCtl=null;
+let diagCancelRequested=false;
+let lastDiagOp=null;
 // [1]+[14]/hız-3: TANIMLAR book; ZMM048/MB52/ZMM098 indeks+/api/grid (IndexedDB book yok).
 const BOOT_PRIORITY_SOURCES=['TANIMLAR'];
 const INDEX_DECISION_SOURCES=['ZMM048','MB52','ZMM098'];
@@ -433,6 +444,54 @@ function renderDiagTasks(){
       `missing=${(diag.missing||sa.missing||[]).join(',')||'—'}`,
     ].filter(Boolean).join('\n');
   }
+  const busy=rows.some(t=>t.status==='running')||!!diagAbortCtl||!!sourceLoadInFlight||!!sourceForceSyncInFlight;
+  const cancelBtn=$('#diagCancelBtn');if(cancelBtn)cancelBtn.disabled=!busy;
+  const retryBtn=$('#diagRetryBtn');if(retryBtn)retryBtn.disabled=busy;
+}
+function cancelDiagOps(){
+  const busy=!!diagAbortCtl||!!sourceLoadInFlight||!!sourceForceSyncInFlight||[...diagTasks.values()].some(t=>t.status==='running')||!!state.meta.dataEngine?.building;
+  if(!busy&&!diagAbortCtl){
+    toast('İptal edilecek çalışan kaynak işlemi yok.','info',2800);
+    logSourceOp('DIAG','cancel','İptal: aktif işlem yok');
+    return;
+  }
+  diagCancelRequested=true;
+  try{diagAbortCtl?.abort()}catch(_){}
+  for(const [k,t] of [...diagTasks.entries()]){
+    if(t.status==='running')diagTaskEnd(k,'err','iptal edildi');
+  }
+  logSourceOp('DIAG','cancel','Kullanıcı iptal etti');
+  if(diagConsoleOpen)renderDiagTasks();
+  toast('Çalışan kaynak işlemi iptal edildi.','warn',4000);
+}
+function refreshDiagLogView(){
+  const box=$('#diagLog');
+  if(box){box.innerHTML='';sourceOpsLog.slice().reverse().forEach(line=>renderDiagLogLine(line,false))}
+  renderDiagTasks();
+  logSourceOp('DIAG','log-refresh','Log görünümü yenilendi',sourceOpsLog.length);
+}
+async function retryDiagOps(){
+  if(sourceLoadInFlight||sourceForceSyncInFlight||diagAbortCtl){
+    toast('Önce çalışan işlemi İptal edin veya bitmesini bekleyin.','warn',4000);
+    return;
+  }
+  const prev=lastDiagOp||{};
+  const opts={
+    silent:prev.silent!==false,
+    forceScan:prev.forceScan===true,
+    initial:false,
+    background:false,
+  };
+  // Prefer a meaningful retry: if last op unknown, forceScan once.
+  if(!lastDiagOp)opts.forceScan=true;
+  logSourceOp('DIAG','retry',opts.forceScan?'forceScan tekrar':'light tekrar');
+  toast('Kaynak işlemi yeniden deneniyor…','info',3200);
+  try{
+    await loadSources(opts);
+    toast('Tekrar deneme tamamlandı.','success',3200);
+  }catch(e){
+    toast('Tekrar deneme başarısız: '+(e.message||e),'error',6500);
+  }
 }
 function buildDiagExportText(){
   const tasks=collectDiagTasks().map(t=>`- [${t.status}] ${t.name}${t.detail?' — '+t.detail:''}`).join('\n')||'(yok)';
@@ -483,6 +542,9 @@ function initDiagConsole(){
   $('#diagCloseBtn')?.addEventListener('click',closeDiagConsole);
   $('#diagClearBtn')?.addEventListener('click',()=>{sourceOpsLog.length=0;const box=$('#diagLog');if(box)box.innerHTML='';logSourceOp('DIAG','clear','Log temizlendi')});
   $('#diagCopyBtn')?.addEventListener('click',()=>{copyDiagConsole()});
+  $('#diagCancelBtn')?.addEventListener('click',()=>{cancelDiagOps()});
+  $('#diagRetryBtn')?.addEventListener('click',()=>{retryDiagOps()});
+  $('#diagLogRefreshBtn')?.addEventListener('click',()=>{refreshDiagLogView()});
   $('#diagConsole')?.addEventListener('click',e=>{if(e.target===$('#diagConsole'))closeDiagConsole()});
   document.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&String(e.key||'').toLowerCase()==='q'){
@@ -494,6 +556,13 @@ function initDiagConsole(){
 function loadSources(options={}){
   // Force UNC is async on server now; keep a separate client flight for diagnostics.
   // Light loads must NOT wait on forceScan (was freezing UI / false missing).
+  lastDiagOp={
+    forceScan:!!options.forceScan,
+    silent:!!options.silent,
+    initial:!!options.initial,
+    background:!!options.background,
+  };
+  diagCancelRequested=false;
   if(options.forceScan){
     if(sourceForceSyncInFlight)return sourceForceSyncInFlight;
     const taskId='force-'+(options.background?'bg':'fg');
@@ -502,7 +571,7 @@ function loadSources(options={}){
       .then(()=>loadSourcesOnce(options))
       .then(()=>{diagTaskEnd(taskId,'ok','tamam');return null})
       .catch(e=>{diagTaskEnd(taskId,'err',e.message||e);throw e})
-      .finally(()=>{sourceForceSyncInFlight=null});
+      .finally(()=>{sourceForceSyncInFlight=null;if(diagConsoleOpen)renderDiagTasks()});
     return sourceForceSyncInFlight;
   }
   if(sourceLoadInFlight)return sourceLoadInFlight;
@@ -511,7 +580,7 @@ function loadSources(options={}){
   sourceLoadInFlight=loadSourcesOnce(options)
     .then(()=>{diagTaskEnd(taskId,'ok','tamam');return null})
     .catch(e=>{diagTaskEnd(taskId,'err',e.message||e);throw e})
-    .finally(()=>{sourceLoadInFlight=null});
+    .finally(()=>{sourceLoadInFlight=null;if(diagConsoleOpen)renderDiagTasks()});
   return sourceLoadInFlight;
 }
 function scheduleBackgroundSourceSync(){

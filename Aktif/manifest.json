@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-c653279608e7a671",
-  "package": "Paketler/talep-c653279608e7a671/TalepKontrol.zip",
-  "sha256": "10b74f940176acc226c118278f13682b2f8003aad88583c432b836756f8fa7fe",
-  "size_bytes": 56761104,
-  "published_utc": "2026-11-30T05:55:10.648102+00:00",
-  "notes": "v1.0.4-http-api: client HTTP API source adapter → ACTIVE/KAYNAK_VERILERI (no app server, no shared writable SQLite)"
+  "release_id": "talep-04ff0aec313009bf",
+  "package": "Paketler/talep-04ff0aec313009bf/TalepKontrol.zip",
+  "sha256": "43c9c23c9f8ac6245f3d347bca91eee92512febffc887390239dbaccc92c5c75",
+  "size_bytes": 56761914,
+  "published_utc": "2026-11-30T06:41:31.039663+00:00",
+  "notes": "v1.0.4-ctrlq-actions: Ctrl+Q İptal / Tekrar dene / Log yenile (brand/icon assets preserved)"
 }

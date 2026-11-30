@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## DIAG-CTRLQ-002 — 2026-11-30 — Ctrl+Q İptal / Tekrar dene / Log yenile
+
+- Kullanıcı isteği: tanı konsoluna **İptal**, **Tekrar dene**, **Log yenile** aksiyonları.
+- `fetchSnapshot` AbortController paylaşımlı (`diagAbortCtl`); İptal → kullanıcı iptal mesajı; Tekrar dene → son `loadSources` opts; Log yenile → log/görev yeniden çizimi.
+- Dosyalar: `app.js`, `index.html`, `test_halit_ux_ops.py`, Aktif `talep-04ff0aec313009bf`.
+- Brand/icon asset’lerine dokunulmadı (önceki ZIP overlay; ikon restore sibling ile çakışma yok).
+- Test: `python3 -m unittest discover -s talep_work/tests` → 110 OK.
+- PR #1 branch: `cursor/central-source-incremental-7260`.
+
 ## HTTP-API-001 — 2026-11-30 — istemci harici HTTP API kaynak adapter
 
 - Kullanıcı isteği: uzak API URL’den veri; mevcut source/ACTIVE/indeks; `0-Database` ortak klasör; sunucu kurulmaz; ortak yazılabilir SQLite yok.
