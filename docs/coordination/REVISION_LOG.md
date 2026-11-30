@@ -1,5 +1,16 @@
 # Revizyon günlüğü
 
+## KAYIT-001 — 2026-11-30 — Kesin Kayıt sayfası (ZMM048’siz hydrate)
+
+- Kullanıcı (Halit): MB51 sonrası ZMM048’den düşen rezervasyon için «Getir» çalışmıyor; Karar Destek altında kesin kayıt yolu.
+- Yeni nav/view: `finalRecord` «Kesin Kayıt»; aday listesi + rezervasyon no ile açma.
+- API: `GET /api/final-record/candidates`, `GET /api/final-record/hydrate` (öncelik ZMM048 → COMMITTED → MB51).
+- Açılan satırlar mevcut Karar Destek workspace’ine yüklenir; Onayla → Kontrol Et → Kesin Kayıt (CSV) aynı; SAP yazılmaz.
+- Bildirim `OPEN_RESERVATION` ZMM048 yoksa hydrate dener. Tesis dışı auto-final değişmedi.
+- Dosyalar: `server.py`, `app.js`, `index.html`, `styles.css`, `help-ui.js`, `test_final_record_hydrate.py`.
+- Test: `python3 -m unittest tests.test_final_record_hydrate` → 3 OK.
+- PR branch: `cursor/kesin-kayit-mb51-hydrate-1d34`.
+
 ## ICON-001 — 2026-11-30 — görev çubuğu / kısayol uygulama ikonu
 
 - Kullanıcı: taskbar generic placeholder; marka ICO/EXE/kısayol yolu.

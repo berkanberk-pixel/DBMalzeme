@@ -846,6 +846,13 @@ function normalizeData(){
   }else{
     state.data.zmm=allRows('ZMM048').map((r,i)=>({raw:r,rowNo:i+1,itemNo:String(pick(r,'itemNo')??r['Nakil rezervasyonu kalem no.']??'').trim(),reservationNo:String(pick(r,'reservationNo')??'').trim(),status:String(pick(r,'status')??'').trim(),approvalStatus:(String(r['Onay Durumu']??'').trim() || (norm(r['Onaylı']??'')==='x'?'Onaylı':'Onaysız')),sourceUY:String(pick(r,'sourceUY')??'').trim(),sourceDY:String(pick(r,'sourceDY')??'').trim(),sourceDYDesc:String(pick(r,'sourceDYDesc')??'').trim(),recvUY:String(pick(r,'recvUY')??'').trim(),recvDY:String(pick(r,'recvDY')??'').trim(),recvUYDesc:String(pick(r,'recvUYDesc')??'').trim(),movementType:String(pick(r,'movementType')??'').trim(),materialCode:String(pick(r,'materialCode')??'').trim(),materialDesc:String(pick(r,'materialDesc')??'').trim(),qty:num(pick(r,'reservationQty')),deliveredQty:num(pick(r,'deliveredQty')),uom:String(pick(r,'uom')??'').trim()})).filter(r=>r.reservationNo&&r.materialCode);
   }
+  // MB51/COMMITTED hydrate satırlarını Verileri Yenile sonrası koru (ZMM048 hâlâ yoksa).
+  const hydrated=state.ui.finalRecordHydrate;
+  if(hydrated?.reservationNo&&Array.isArray(hydrated.rows)&&hydrated.rows.length&&!hydrated.zmm048Present){
+    if(!(state.data.zmm||[]).some(r=>String(r.reservationNo)===String(hydrated.reservationNo))){
+      mergeHydratedRowsIntoZmm(hydrated.rows,hydrated.reservationNo);
+    }
+  }
   if(Array.isArray(indexDecisionDatasets.MB52)){
     state.data.mb52=indexDecisionDatasets.MB52.filter(r=>r.materialCode&&r.plant&&r.dy).map(r=>({...r,qty:num(r.qty),unrestrictedValue:num(r.unrestrictedValue),totalValue:num(r.totalValue),unitPrice:num(r.unitPrice)}));
   }else{
@@ -2996,16 +3003,129 @@ function renderReservationSearch(query){
   }
   box.hidden=false;input.setAttribute('aria-expanded','true');
 }
-function openReservationByNo(no){
+function openReservationByNo(no,{allowHydrate=false}={}){
   no=String(no||'').trim();
   if(!no)return toast('Rezervasyon numarası girin.');
-  if(!(state.data.zmm||[]).some(r=>r.reservationNo===no))return toast('Rezervasyon ZMM048 içinde bulunamadı.');
-  closeReservationSearch();
-  state.ui.allocations={};state.ui.allocationRows={};state.ui.selectedMaterial='';resetItemDecisions();
-  renderReservation(no);
+  if((state.data.zmm||[]).some(r=>r.reservationNo===no)){
+    closeReservationSearch();
+    state.ui.allocations={};state.ui.allocationRows={};state.ui.selectedMaterial='';resetItemDecisions();
+    clearDecisionHydrateBanner();
+    renderReservation(no);
+    return;
+  }
+  if(allowHydrate){
+    hydrateAndOpenFinalRecord(no,{fromNotification:true});
+    return;
+  }
+  toast('Rezervasyon ZMM048 içinde bulunamadı. Kesin Kayıt sayfasından MB51/COMMITTED ile açabilirsiniz.','warn',8000);
+}
+function clearDecisionHydrateBanner(){
+  state.ui.finalRecordHydrate=null;
+  const b=$('#decisionHydrateBanner');if(b){b.hidden=true;b.textContent=''}
+}
+function setDecisionHydrateBanner(payload){
+  state.ui.finalRecordHydrate=payload||null;
+  const b=$('#decisionHydrateBanner');if(!b)return;
+  if(!payload){b.hidden=true;b.textContent='';return}
+  const src=payload.source||'—';
+  const note=(payload.notes||[]).join(' ');
+  b.hidden=false;
+  b.innerHTML=`<strong>Kesin kayıt kaynağı: ${esc(src)}</strong> · Rezervasyon ${esc(payload.reservationNo||'')} ZMM048’de ${payload.zmm048Present?'var':'yok'}. SAP yazılmaz. ${esc(note)}`;
+}
+function mergeHydratedRowsIntoZmm(rows,reservationNo){
+  const no=String(reservationNo||'').trim();
+  const keep=(state.data.zmm||[]).filter(r=>String(r.reservationNo)!==no);
+  const mapped=(rows||[]).map((r,i)=>({
+    raw:r,rowNo:r.rowNo||i+1,itemNo:String(r.itemNo||i+1),
+    reservationNo:no,status:String(r.status||''),approvalStatus:String(r.approvalStatus||''),
+    sourceUY:String(r.sourceUY||''),sourceDY:String(r.sourceDY||''),sourceDYDesc:String(r.sourceDYDesc||''),
+    recvUY:String(r.recvUY||''),recvDY:String(r.recvDY||''),recvUYDesc:String(r.recvUYDesc||''),
+    movementType:String(r.movementType||''),materialCode:String(r.materialCode||''),materialDesc:String(r.materialDesc||''),
+    qty:num(r.qty),deliveredQty:num(r.deliveredQty),uom:String(r.uom||'')
+  })).filter(r=>r.materialCode);
+  state.data.zmm=keep.concat(mapped);
+  // Keep search index usable for this reservation.
+  if(!state.ix.reservationSearch)state.ix.reservationSearch=[];
+  if(!state.ix.reservationSearch.some(x=>x.reservationNo===no)){
+    const first=mapped[0]||{};
+    state.ix.reservationSearch.push({
+      reservationNo:no,
+      searchText:normalizeSearchText([no,first.recvDY,first.sourceDY].join(' ')),
+      targetDY:first.recvDY||'',sourceDY:first.sourceDY||'',company:''
+    });
+  }
+  return mapped.length;
+}
+async function hydrateAndOpenFinalRecord(reservationNo,{fromNotification=false}={}){
+  const no=String(reservationNo||'').trim();
+  if(!no)return toast('Rezervasyon numarası girin.','warn');
+  const status=$('#finalRecordLookupStatus');
+  if(status){status.className='reservation-summary muted';status.textContent=`${no} hazırlanıyor (ZMM048 → COMMITTED → MB51)…`}
+  try{
+    const data=await fetchApiJson('/api/final-record/hydrate?reservationNo='+encodeURIComponent(no)+'&ts='+Date.now(),{},20000);
+    const n=mergeHydratedRowsIntoZmm(data.rows||[],no);
+    if(!n)throw new Error('Açılacak malzeme satırı üretilemedi.');
+    setControlMode('reservation');
+    closeReservationSearch();
+    state.ui.allocations={};state.ui.allocationRows={};state.ui.selectedMaterial='';resetItemDecisions();
+    setDecisionHydrateBanner(data);
+    backToDecision();
+    await renderReservation(no);
+    const tip=`${no} · ${n} satır · kaynak ${data.source||'—'}${data.zmm048Present?'':' (ZMM048 yok)'}. Kalem kararı → Kontrol Et → Kesin Kayıt (CSV).`;
+    toast(tip,'success',9000,fromNotification?'Bildirimden açıldı':'Kesin kayıt');
+    if(status){status.className='reservation-summary found';status.textContent=tip}
+    const banner=$('#finalRecordBanner');
+    if(banner){banner.hidden=false;banner.className='final-record-banner'+(data.source==='MB51'?' warn':'');banner.textContent=tip+' SAP onayı değildir.'}
+  }catch(e){
+    if(status){status.className='reservation-summary bad';status.textContent=e.message}
+    toast(e.message||'Rezervasyon açılamadı.','error',8000);
+  }
+}
+const finalRecordState={items:[],searchTimer:null};
+function finalRecordStatusLabel(code){
+  return ({
+    ZMM048_YOK_MB51_VAR:'ZMM048 yok · MB51 var',
+    ZMM048_YOK_COMMITTED:'ZMM048 yok · kayıtlı',
+    REVIZYON_ADAYI:'Revizyon adayı',
+    KAYITLI:'Kayıtlı',
+    ZMM048_VAR:'ZMM048 var'
+  })[code]||code||'—';
+}
+async function loadFinalRecordCandidates(reset=false){
+  const body=$('#finalRecordTableBody');if(!body)return;
+  body.innerHTML='<tr><td colspan="10" class="dashboard-no-data">Adaylar yükleniyor…</td></tr>';
+  const q=$('#finalRecordSearch')?.value||'';
+  try{
+    const data=await fetchApiJson('/api/final-record/candidates?q='+encodeURIComponent(q)+'&limit=80&ts='+Date.now(),{},20000);
+    const arr=Array.isArray(data.items)?data.items:[];
+    finalRecordState.items=arr;
+    if($('#finalRecordTotalCount'))$('#finalRecordTotalCount').textContent=String(data.total||arr.length||0);
+    body.innerHTML=arr.length?arr.map(r=>`<tr>
+      <td><strong>${esc(r.reservationNo||'')}</strong></td>
+      <td>${esc(finalRecordStatusLabel(r.status))}</td>
+      <td>${r.zmm048Present?'Var':'Yok'}</td>
+      <td class="num">${esc(r.mb51Events||0)}</td>
+      <td class="num">${esc(r.materialCount||0)}</td>
+      <td>${esc(r.lastMb51Date||'—')}</td>
+      <td>${esc(r.latestControlId||'—')}${r.controlCount>1?` <small>×${esc(r.controlCount)}</small>`:''}</td>
+      <td>${esc(r.company||'—')}</td>
+      <td>${esc(r.targetDepot||'—')}</td>
+      <td><button class="btn btn-primary final-record-open-row" type="button" data-reservation-no="${esc(r.reservationNo||'')}">Aç</button></td>
+    </tr>`).join(''):'<tr><td colspan="10" class="dashboard-no-data">Aday bulunamadı. Rezervasyon numarasını yazıp «Aç ve Kontrol Et» deneyin.</td></tr>';
+    body.querySelectorAll('.final-record-open-row').forEach(btn=>btn.onclick=()=>hydrateAndOpenFinalRecord(btn.dataset.reservationNo||''));
+  }catch(e){
+    body.innerHTML=`<tr><td colspan="10" class="dashboard-no-data">Aday listesi yüklenemedi: ${esc(e.message)}</td></tr>`;
+    if($('#finalRecordTotalCount'))$('#finalRecordTotalCount').textContent='0';
+  }
+}
+function showFinalRecordView(){
+  const nav=document.querySelector('.nav-item[data-view="finalRecord"]');
+  if(nav)nav.click();
+  else{activateStandaloneView('finalRecordView');loadFinalRecordCandidates(true)}
 }
 function clearReservation(){
   state.ui.reservationNo='';state.ui.selectedMaterial='';state.ui.allocations={};state.ui.allocationRows={};resetItemDecisions();state.ui.reservationRecordHistory=null;state.ui.repeatControlAllowed=false;
+  clearDecisionHydrateBanner();
   closeReservationSearch();closeDecisionModal();
   const input=$('#reservationLookup');if(input)input.value='';
   $('#reservationWorkspace').hidden=true;$('#noReservationPlaceholder').hidden=false;$('#runCheckBtn').disabled=true;
@@ -3318,6 +3438,7 @@ function initNav(){
     $$('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');
     $$('.view').forEach(v=>v.classList.remove('active'));const view=$('#'+b.dataset.view+'View');if(view)view.classList.add('active');
     if(b.dataset.view==='tesisHistory')loadTesisHistory(true);
+    if(b.dataset.view==='finalRecord')loadFinalRecordCandidates(true);
     if(b.dataset.view==='settings')loadSettingsView();if(b.dataset.view==='dashboard')loadDashboardView();if(WORK_VIEW_CODES[b.dataset.view])loadWorkOperations(WORK_VIEW_CODES[b.dataset.view]);if(b.dataset.view==='kesif')loadKesifView();if(b.dataset.view==='guarantee')renderGuaranteeView();if(b.dataset.view==='stocks')renderStocksView();if(b.dataset.view==='movements')renderMovementsView(false);if(b.dataset.view==='data-center')loadDataCenter();
     if(innerWidth<=760)closeSidebar();
   });
@@ -3623,7 +3744,13 @@ async function openSettingsFolder(kind,button=null){
 const controlRecordState={page:1,pageSize:50,total:0,pages:1,loading:false};
 function activateStandaloneView(viewId){
   $$('.view').forEach(v=>v.classList.remove('active'));const v=$('#'+viewId);if(v)v.classList.add('active');
-  $$('.nav-item').forEach(x=>{const target=viewId==='settingsView'?'settings':viewId==='dataCenterView'?'data-center':'decision';x.classList.toggle('active',x.dataset.view===target)});
+  $$('.nav-item').forEach(x=>{
+    const target=viewId==='settingsView'?'settings'
+      :viewId==='dataCenterView'?'data-center'
+      :viewId==='finalRecordView'?'finalRecord'
+      :'decision';
+    x.classList.toggle('active',x.dataset.view===target);
+  });
   syncSourceHealthPanelVisibility();
   if(isDataCenterActive())renderCommon();
   window.scrollTo({top:0,behavior:'smooth'});
@@ -3725,15 +3852,15 @@ function activateWorkView(code,depot=''){
 }
 function openReservationForFinalRecord(reservationNo,materialCode=''){
   const no=String(reservationNo||'').trim();
-  if(!no){showControlRecords();toast('Rezervasyon numarası yok; kontrol kayıtlarından bakın.','warn',6500);return}
-  backToDecision();
+  if(!no){showFinalRecordView();toast('Rezervasyon numarası yok; Kesin Kayıt aday listesinden seçin.','warn',6500);return}
   setControlMode('reservation');
-  openReservationByNo(no);
+  // ZMM048 yoksa MB51/COMMITTED hydrate (Kesin Kayıt sayfası ile aynı yol).
+  openReservationByNo(no,{allowHydrate:true});
   const tip=[
-    `Rezervasyon ${no} açıldı.`,
+    `Rezervasyon ${no} açılıyor.`,
     materialCode?`Malzeme ${materialCode}: kalem kararını ONAYLA yapın.`:'İlgili kalemde karar verin (ONAYLA).',
     'Kontrol Et → sonuçta «Kesin Kayıt (CSV)» ile kaydedin.',
-    '«Kontrol Kayıtları» yalnız geçmişi gösterir; kesin kayıt oradan yapılmaz.'
+    'ZMM048’de yoksa Kesin Kayıt sayfası / MB51·COMMITTED kullanılır. SAP yazılmaz.'
   ].join(' ');
   toast(tip,'info',12000,'Kesin kayıt adımları');
   logSourceOp('KAYIT','guide',`Rezervasyon ${no} · kesin kayıt akışı`,0);
@@ -3884,6 +4011,12 @@ function initEvents(){
   if($('#tesisHistoryNext'))$('#tesisHistoryNext').onclick=()=>{if(tesisHistoryState.page<tesisHistoryState.pages){tesisHistoryState.page++;loadTesisHistory(false)}};
   $$('#tesisHistoryDetailTabs [data-history-tab]').forEach(b=>b.onclick=()=>{tesisHistoryState.tab=b.dataset.historyTab;renderTesisHistoryDetail()});
   if($('#recordsViewBtn'))$('#recordsViewBtn').onclick=showControlRecords;if($('#recordsBackBtn'))$('#recordsBackBtn').onclick=backToDecision;if($('#recordsRefreshBtn'))$('#recordsRefreshBtn').onclick=()=>loadControlRecords(false);
+  if($('#finalRecordBackBtn'))$('#finalRecordBackBtn').onclick=backToDecision;
+  if($('#finalRecordRefreshBtn'))$('#finalRecordRefreshBtn').onclick=()=>loadFinalRecordCandidates(true);
+  if($('#finalRecordOpenBtn'))$('#finalRecordOpenBtn').onclick=()=>hydrateAndOpenFinalRecord($('#finalRecordLookup')?.value||'');
+  const finalLookup=$('#finalRecordLookup');
+  if(finalLookup)finalLookup.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();hydrateAndOpenFinalRecord(finalLookup.value||'')}};
+  if($('#finalRecordSearch'))$('#finalRecordSearch').oninput=()=>{clearTimeout(finalRecordState.searchTimer);finalRecordState.searchTimer=setTimeout(()=>loadFinalRecordCandidates(true),280)};
   if($('#recordsSearch')){let recordsSearchTimer=null;$('#recordsSearch').oninput=()=>{clearTimeout(recordsSearchTimer);recordsSearchTimer=setTimeout(()=>loadControlRecords(true),250)}}
   if($('#recordsTypeFilter'))$('#recordsTypeFilter').onchange=()=>loadControlRecords(true);if($('#recordsResultFilter'))$('#recordsResultFilter').onchange=()=>loadControlRecords(true);
   if($('#recordsPrevBtn'))$('#recordsPrevBtn').onclick=()=>{if(controlRecordState.page>1){controlRecordState.page--;loadControlRecords(false)}};if($('#recordsNextBtn'))$('#recordsNextBtn').onclick=()=>{if(controlRecordState.page<controlRecordState.pages){controlRecordState.page++;loadControlRecords(false)}};
