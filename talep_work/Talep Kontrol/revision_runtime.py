@@ -101,11 +101,18 @@ def sources_monitor_stamp(sources: Optional[dict]) -> str:
 
 
 def monitor_stamp_unchanged(sources: Optional[dict], ttl_sec: float = 55.0) -> Tuple[bool, str]:
+    """Stamp-only monitor gate.
+
+    Same ACTIVE stamp ⇒ unchanged forever. TTL must NOT force a UNC refresh
+    (Halit: MONITOR timeout every ~60s while engine READY / sourceAccess OK —
+    client polls at 60s while old TTL was 55s, so every poll looked “changed”).
+    ttl_sec kept for API compat; unused for change detection.
+    """
     stamp = sources_monitor_stamp(sources)
     now = time.time()
     prev = _MONITOR_STAMP_CACHE.get('stamp') or ''
-    at = float(_MONITOR_STAMP_CACHE.get('at') or 0)
-    if prev == stamp and (now - at) < ttl_sec:
+    if prev and prev == stamp:
+        _MONITOR_STAMP_CACHE['at'] = now
         return True, stamp
     _MONITOR_STAMP_CACHE['stamp'] = stamp
     _MONITOR_STAMP_CACHE['at'] = now

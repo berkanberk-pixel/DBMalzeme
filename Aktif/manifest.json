@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-71297c4293ce645f",
-  "package": "Paketler/talep-71297c4293ce645f/TalepKontrol.zip",
-  "sha256": "bc499bee24a2296e2a8542a339bc505047ebb8225d4c0895e0120cd01df7f49f",
-  "size_bytes": 56773528,
-  "published_utc": "2026-11-30T06:47:24.377618+00:00",
-  "notes": "v1.0.4-app-icon: brand .ico restore + taskbar/shortcut/EXE; on top of ctrlq-actions"
+  "release_id": "talep-85b98d3726174ca5",
+  "package": "Paketler/talep-85b98d3726174ca5/TalepKontrol.zip",
+  "sha256": "083a626c9e4edad96a3265ad62cbdbec8c353da12aa878a651da877bbfa44e2b",
+  "size_bytes": 56324060,
+  "published_utc": "2026-11-30T06:59:38.729345+00:00",
+  "notes": "v1.0.4-ops-ket-monitor: false MONITOR timeout fix + KET/BAKIM/TESIS/LED roles into ops/grid; on top of app-icon talep-71297c4293ce645f"
 }

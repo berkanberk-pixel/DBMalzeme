@@ -111,6 +111,31 @@ def work_code(v:Any)->str:
     if n=='l' or 'led' in n:return 'L'
     return str(v or '').strip().upper()
 
+
+def kesif_role_from_text(value:Any)->str:
+    """TESİS/KET/BAKIM/LED from filename, sheet, grup/proje text (T/K/B/L)."""
+    n=norm(value)
+    if not n:return ''
+    if 'led' in n or 'armaturdonusum' in n:return 'L'
+    if 'bakim' in n:return 'B'
+    if 'ket' in n or 'yapibaglanti' in n:return 'K'
+    if 'tesis' in n:return 'T'
+    return ''
+
+
+def kesif_file_role(file_info:Optional[Dict[str,Any]])->str:
+    """Resolve T/K/B/L for a KESIFLER file; never leave KESIF_DATA/UNKNOWN as insert role."""
+    f=file_info or {}
+    role=str(f.get('role') or '').upper()
+    if role in ('T','K','B','L'):return role
+    for key in ('sheet','name','path'):
+        raw=str(f.get(key) or '')
+        if not raw:continue
+        stem=Path(raw).stem
+        code=kesif_role_from_text(stem) or work_code(stem)
+        if code in ('T','K','B','L'):return code
+    return ''
+
 def _open(file_info:Dict[str,Any]):
     p=Path(file_info['path'])
     enc=file_info.get('encoding') or detect_encoding(p)
@@ -420,17 +445,25 @@ def _insert_z048(c,f):
 def _insert_kesif(c,f):
     # Kurumsal keşif şeması: Depo Kodu;Grup No;Grup Tanımı;Yüklenici;Proje;Malzeme Kodu;Keşif
     # Kaynaktan yalnız Keşif miktarı okunur. Verilen/Kalan sütunları okunmaz.
-    hdr=None;ix={};buf=[];count=0;role=str(f.get('role') or '').upper();sheet=str(f.get('sheet') or role or 'KESIFLER')
+    # Role: ACTIVE meta may still say KESIF_DATA — infer T/K/B/L from sheet/name/path/row.
+    hdr=None;ix={};buf=[];count=0
+    file_role=kesif_file_role(f)
+    sheet=str(f.get('sheet') or file_role or 'KESIFLER')
     for kind,row,rowno in _iter_rows(f):
         if kind=='__HEADER__':hdr=row;ix={g:idx(hdr,g) for g in ['depot_code','storage','group_no','group_desc','company','project','material','material_desc','uom','planned','work_type']};continue
         dy=str(cell(row,ix['depot_code']) or cell(row,ix['storage'])).strip();mc=str(cell(row,ix['material'])).strip()
         if not mc:continue
-        code=role if role in ('T','K','B','L') else work_code(cell(row,ix['work_type']))
+        code=file_role if file_role in ('T','K','B','L') else work_code(cell(row,ix['work_type']))
+        if code not in ('T','K','B','L'):
+            for col in ('group_desc','project'):
+                code=kesif_role_from_text(cell(row,ix[col]))
+                if code in ('T','K','B','L'):break
         if code not in ('T','K','B','L'):continue
         project=str(cell(row,ix['project'])).strip();planned=number(cell(row,ix['planned']))
         given=0.0;remaining=planned;reported=planned;mismatch=0
         group_no=str(cell(row,ix['group_no'])).strip();group_desc=str(cell(row,ix['group_desc'])).strip();contractor=str(cell(row,ix['company'])).strip();md=str(cell(row,ix['material_desc'])).strip();uom=str(cell(row,ix['uom'])).strip();search=norm(' '.join([dy,group_no,group_desc,contractor,project,mc,md]))
-        buf.append((code,sheet,rowno,dy,group_no,group_desc,contractor,project,norm(project),mc,md,uom,planned,given,remaining,reported,mismatch,search));count+=1
+        row_sheet=sheet if sheet not in ('KESIFLER','KESIF_DATA','KESIF_TANIMSIZ','KESIF_KARMA','') else {'T':'Tesis_Verileri','K':'KET_Verileri','B':'BAKIM_Verileri','L':'LED_Verileri'}.get(code,sheet)
+        buf.append((code,row_sheet,rowno,dy,group_no,group_desc,contractor,project,norm(project),mc,md,uom,planned,given,remaining,reported,mismatch,search));count+=1
         if len(buf)>=5000:c.executemany('INSERT INTO kesif(work_code,sheet,row_no,dy,group_no,group_desc,contractor,project,project_norm,material_code,material_desc,uom,planned,given,remaining,reported_remaining,mismatch,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',buf);buf=[]
     if buf:c.executemany('INSERT INTO kesif(work_code,sheet,row_no,dy,group_no,group_desc,contractor,project,project_norm,material_code,material_desc,uom,planned,given,remaining,reported_remaining,mismatch,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',buf)
     return count
