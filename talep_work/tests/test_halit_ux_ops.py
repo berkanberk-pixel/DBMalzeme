@@ -15,6 +15,8 @@ class HalitUxOpsTests(unittest.TestCase):
         self.assertIn('function openReservationForFinalRecord', js)
         self.assertIn("OPEN_RESERVATION", js)
         self.assertIn('Kesin Kayıt (CSV)', js)
+        self.assertIn('allowHydrate:true', js)
+        self.assertIn('function hydrateAndOpenFinalRecord', js)
 
     def test_source_health_panel_only_on_data_center(self):
         js = (ROOT / 'app.js').read_text(encoding='utf-8')

@@ -71,6 +71,10 @@
           <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
           <span>Karar Destek</span>
         </button>
+        <button class="nav-item nav-item-child" data-view="finalRecord" type="button" title="ZMM048’de olmayan rezervasyonlar için MB51/COMMITTED üzerinden kesin kayıt">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m15 15 2 2 3-4"/></svg></span>
+          <span>Kesin Kayıt</span>
+        </button>
         <div class="nav-section-label">OPERASYON İZLEME</div>
         <button class="nav-item nav-item-child" data-view="opsBakim" type="button">
           <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></span><span>Bakım</span>
@@ -163,6 +167,7 @@
       </details>
 
       <section id="decisionView" class="view active">
+        <div id="decisionHydrateBanner" class="decision-hydrate-banner" hidden role="status"></div>
         <div class="panel reservation-lookup-panel">
           <div class="control-mode-switch" role="tablist" aria-label="Kontrol yöntemi">
             <button id="reservationModeBtn" class="control-mode-btn active" type="button" role="tab" aria-selected="true" data-control-mode="reservation"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Rezervasyon ile Kontrol</span></button>
@@ -432,6 +437,48 @@
         </div>
       </section>
 
+
+      <section id="finalRecordView" class="view final-record-view">
+        <div class="panel records-head-panel">
+          <div class="records-head-copy">
+            <span class="dashboard-eyebrow">KESİN KAYIT</span>
+            <h2>MB51 / Geçmişten Kesin Kayıt</h2>
+            <p class="muted">ZMM048’den düşmüş rezervasyonları MB51 fiili veya önceki COMMITTED kayıttan açıp Onayla → Kontrol Et → Kesin Kayıt (CSV) yapın. SAP’ye yazmaz.</p>
+          </div>
+          <div class="records-head-actions">
+            <button id="finalRecordBackBtn" class="btn btn-ghost" type="button">← Karar Desteğe Dön</button>
+            <button id="finalRecordRefreshBtn" class="btn btn-primary" type="button">Adayları Yenile</button>
+          </div>
+        </div>
+        <div class="panel final-record-lookup-panel">
+          <div class="reservation-search-row">
+            <label class="field grow" for="finalRecordLookup"><span>Rezervasyon Numarası</span>
+              <input id="finalRecordLookup" type="search" autocomplete="off" maxlength="64" placeholder="ZMM048’de olmasa da numara ile aç (MB51 / COMMITTED)">
+            </label>
+            <button id="finalRecordOpenBtn" class="btn btn-primary large" type="button">Aç ve Kontrol Et</button>
+          </div>
+          <p id="finalRecordLookupStatus" class="reservation-summary muted">Önce aday listesinden seçin veya rezervasyon numarasını yazın. Açılan kayıt Karar Destek çalışma alanına yüklenir.</p>
+          <div id="finalRecordBanner" class="final-record-banner" hidden role="status"></div>
+        </div>
+        <div class="panel records-filter-panel">
+          <div class="records-filter-grid">
+            <label class="field records-search-field"><span>Adaylarda ara</span><input id="finalRecordSearch" type="search" autocomplete="off" placeholder="Rezervasyon no, firma veya depo…"></label>
+          </div>
+          <div class="records-kpi-row">
+            <div><span>Aday</span><strong id="finalRecordTotalCount">0</strong></div>
+            <div><span>Kaynak</span><strong>MB51 · COMMITTED</strong></div>
+            <div><span>Not</span><strong class="muted" style="font-weight:600">Tesis dışı auto-final ayrı çalışır</strong></div>
+          </div>
+        </div>
+        <div class="panel records-table-panel">
+          <div class="table-wrap records-table-wrap">
+            <table class="records-table">
+              <thead><tr><th>Rezervasyon</th><th>Durum</th><th>ZMM048</th><th>MB51</th><th>Malzeme</th><th>Son MB51</th><th>Kontrol</th><th>Firma</th><th>Hedef Depo</th><th>İşlem</th></tr></thead>
+              <tbody id="finalRecordTableBody"><tr><td colspan="10" class="dashboard-no-data">Kesin kayıt adayları yükleniyor…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
       <section id="recordsView" class="view control-records-view">
         <div class="panel records-head-panel">

@@ -3107,6 +3107,326 @@ def control_record_detail(control_id):
     if not headers:raise ValueError('Kontrol kaydı bulunamadı: '+cid)
     return {'header':headers[0],'materials':read_one(dirs['materials']),'projects':read_one(dirs['projects']),'recordRoot':str(root)}
 
+
+def _workspace_row_from_parts(reservation_no, material_code, material_desc, qty, uom,
+                              source_uy, source_dy, target_uy, target_dy, *,
+                              item_no='', row_no=1, status='', approval_status='', delivered_qty=0):
+    """Normalize hydrate rows for the decision workspace (ZMM048-shaped)."""
+    return {
+        'rowNo': int(row_no or 1),
+        'itemNo': str(item_no or row_no or ''),
+        'reservationNo': str(reservation_no or '').strip(),
+        'status': str(status or ''),
+        'approvalStatus': str(approval_status or ''),
+        'sourceUY': str(source_uy or '').strip(),
+        'sourceDY': str(source_dy or '').strip(),
+        'sourceDYDesc': '',
+        'recvUY': str(target_uy or '').strip(),
+        'recvDY': str(target_dy or '').strip(),
+        'recvUYDesc': '',
+        'movementType': '',
+        'materialCode': str(material_code or '').strip(),
+        'materialDesc': str(material_desc or '').strip(),
+        'qty': float(qty or 0),
+        'deliveredQty': float(delivered_qty or 0),
+        'uom': str(uom or '').strip(),
+    }
+
+
+def _hydrate_rows_from_zmm048(connection, reservation_no):
+    rows = []
+    for i, r in enumerate(connection.execute(
+            'SELECT reservation_no,material_code,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy '
+            'FROM zmm048 WHERE reservation_no=? ORDER BY id', (reservation_no,)).fetchall(), start=1):
+        rows.append(_workspace_row_from_parts(
+            r['reservation_no'], r['material_code'], r['material_desc'], r['qty'], r['uom'],
+            r['source_uy'], r['source_dy'], r['target_uy'], r['target_dy'],
+            item_no=str(i), row_no=i))
+    return rows
+
+
+def _hydrate_rows_from_committed(reservation_no, history=None):
+    history = history if history is not None else reservation_control_history(reservation_no)
+    if not history.get('controlled'):
+        return [], None, None
+    cid = str((history.get('latest') or {}).get('KontrolID') or '').strip()
+    if not cid:
+        return [], None, None
+    header, materials, _projects = _control_bundle_csvs(cid)
+    if not header or not materials:
+        return [], cid, header
+    rows = []
+    for i, m in enumerate(materials, start=1):
+        qty = m.get('Miktar') or m.get('OnaylananMiktar') or 0
+        rows.append(_workspace_row_from_parts(
+            reservation_no,
+            m.get('MalzemeKodu'), m.get('MalzemeTanimi'), qty, m.get('Birim'),
+            header.get('KaynakUY') or m.get('KaynakUY'),
+            header.get('KaynakDepo') or m.get('KaynakDepo'),
+            header.get('HedefUY') or m.get('HedefUY'),
+            header.get('HedefDepo') or m.get('HedefDepo'),
+            item_no=str(m.get('RezervasyonKalemNo') or m.get('SiraNo') or i),
+            row_no=i,
+            status=str(header.get('RezervasyonDurumu') or ''),
+            approval_status=str(header.get('RezervasyonOnayDurumu') or ''),
+            delivered_qty=m.get('MB51FiiliMiktar') or 0,
+        ))
+    return rows, cid, header
+
+
+def _hydrate_rows_from_mb51(connection, reservation_no):
+    """Build workspace rows from MB51 when ZMM048 (and optionally COMMITTED) is gone.
+
+    Qty baseline = net realized transfer qty per material (absolute when net>0).
+    Scope prefers the most common source/target pair among transfer movements.
+    """
+    raw = [dict(r) for r in connection.execute(
+        'SELECT material_code,material_desc,uom,plant,dy,target_plant,target_dy,movement,qty,reservation '
+        'FROM mb51 WHERE reservation=? AND TRIM(COALESCE(material_code,\'\'))<>\'\' '
+        'ORDER BY posting_date DESC,id DESC', (reservation_no,)).fetchall()]
+    if not raw:
+        return []
+    by_mat = {}
+    for r in raw:
+        mat = str(r.get('material_code') or '').strip()
+        if not mat:
+            continue
+        bucket = by_mat.setdefault(mat, {
+            'materialCode': mat,
+            'materialDesc': str(r.get('material_desc') or '').strip(),
+            'uom': str(r.get('uom') or '').strip(),
+            'net': 0.0,
+            'scopes': {},
+        })
+        move = str(r.get('movement') or '').strip().upper()
+        try:
+            qty = float(r.get('qty') or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        sign = mb51_reconciliation.MOVEMENTS.get(move)
+        if sign is None:
+            continue
+        bucket['net'] += sign * abs(qty)
+        src_uy = str(r.get('plant') or '').strip()
+        src_dy = str(r.get('dy') or '').strip()
+        tgt_uy = str(r.get('target_plant') or '').strip()
+        tgt_dy = str(r.get('target_dy') or '').strip()
+        if src_uy and src_dy and tgt_dy and (src_uy, src_dy) != (tgt_uy or src_uy, tgt_dy):
+            key = (src_uy, src_dy, tgt_uy or src_uy, tgt_dy)
+            bucket['scopes'][key] = bucket['scopes'].get(key, 0) + abs(qty)
+        if not bucket['uom'] and r.get('uom'):
+            bucket['uom'] = str(r.get('uom') or '').strip()
+        if not bucket['materialDesc'] and r.get('material_desc'):
+            bucket['materialDesc'] = str(r.get('material_desc') or '').strip()
+    rows = []
+    for i, mat in enumerate(sorted(by_mat), start=1):
+        b = by_mat[mat]
+        net = float(b['net'] or 0)
+        qty = abs(net) if abs(net) > 1e-9 else 0.0
+        if qty <= 0 and b['scopes']:
+            qty = max(b['scopes'].values())
+        if qty <= 0:
+            continue
+        if b['scopes']:
+            scope = max(b['scopes'].items(), key=lambda kv: kv[1])[0]
+            source_uy, source_dy, target_uy, target_dy = scope
+        else:
+            # Fallback: first non-empty plant/dy as both legs unknown — operator must verify.
+            sample = next((r for r in raw if str(r.get('material_code') or '').strip() == mat), {})
+            source_uy = str(sample.get('plant') or '').strip()
+            source_dy = str(sample.get('dy') or '').strip()
+            target_uy = str(sample.get('target_plant') or source_uy).strip()
+            target_dy = str(sample.get('target_dy') or '').strip()
+        rows.append(_workspace_row_from_parts(
+            reservation_no, mat, b['materialDesc'], qty, b['uom'],
+            source_uy, source_dy, target_uy, target_dy,
+            item_no=str(i), row_no=i, status='MB51_KAYNAK', delivered_qty=qty))
+    return rows
+
+
+def hydrate_final_record_reservation(reservation_no):
+    """Open a reservation for kesin kayıt without requiring live ZMM048.
+
+    Priority: ZMM048 → latest COMMITTED materials → MB51 net movements.
+    Does not write SAP; only prepares decision-workspace rows.
+    """
+    res = str(reservation_no or '').strip()
+    if not res:
+        raise ValueError('Rezervasyon numarası zorunludur.')
+    history = reservation_control_history(res, force=False)
+    notes = []
+    with indexed_engine.connect(_active_index_db()) as c:
+        zmm_rows = _hydrate_rows_from_zmm048(c, res)
+        zmm_present = bool(zmm_rows)
+        if zmm_rows:
+            source = 'ZMM048'
+            rows = zmm_rows
+            control_id = None
+            header = None
+        else:
+            notes.append('ZMM048 içinde rezervasyon yok; COMMITTED/MB51 ile açılıyor.')
+            rows, control_id, header = _hydrate_rows_from_committed(res, history)
+            if rows:
+                source = 'COMMITTED'
+                notes.append(f'Önceki kontrol paketi kullanıldı: {control_id}.')
+            else:
+                rows = _hydrate_rows_from_mb51(c, res)
+                source = 'MB51'
+                control_id = None
+                header = None
+                if rows:
+                    notes.append('Malzeme satırları MB51 fiili hareketlerinden üretildi; miktarları kontrol edin.')
+        if not rows:
+            raise ValueError(
+                'Rezervasyon ZMM048, COMMITTED veya MB51 içinde bulunamadı. '
+                'Yerel indeks usable değilse Verileri Yenile / indeks hazırlığını bekleyin.')
+        # Enrich missing depot legs from COMMITTED header when MB51 scope incomplete.
+        if source == 'MB51' and history.get('controlled'):
+            _, cid2, header2 = _hydrate_rows_from_committed(res, history)
+            if header2:
+                for row in rows:
+                    if not row.get('sourceUY'):
+                        row['sourceUY'] = str(header2.get('KaynakUY') or '')
+                    if not row.get('sourceDY'):
+                        row['sourceDY'] = str(header2.get('KaynakDepo') or '')
+                    if not row.get('recvUY'):
+                        row['recvUY'] = str(header2.get('HedefUY') or '')
+                    if not row.get('recvDY'):
+                        row['recvDY'] = str(header2.get('HedefDepo') or '')
+                control_id = control_id or cid2
+    work_type = ''
+    if header:
+        work_type = str(header.get('IsTuru') or '')
+    elif rows:
+        try:
+            with indexed_engine.connect(_active_index_db()) as c2:
+                drow = c2.execute(
+                    "SELECT work_type FROM depots WHERE uy=? AND dy=? LIMIT 1",
+                    (rows[0].get('recvUY') or '', rows[0].get('recvDY') or '')).fetchone()
+                if drow:
+                    work_type = str(drow['work_type'] or '')
+        except Exception:
+            pass
+    return {
+        'reservationNo': res,
+        'source': source,
+        'zmm048Present': zmm_present,
+        'controlId': control_id,
+        'workType': work_type,
+        'rows': rows,
+        'history': history,
+        'notes': notes,
+        'sapWrite': False,
+    }
+
+
+def final_record_candidates(query='', limit=80):
+    """List MB51-realized / COMMITTED candidates that may need kesin kayıt without ZMM048 Getir."""
+    q = str(query or '').strip().casefold()
+    try:
+        limit = max(10, min(200, int(limit)))
+    except Exception:
+        limit = 80
+    items = []
+    seen = set()
+    header_rows = record_header_rows(force=False)
+    history_by_res = {}
+    for h in header_rows:
+        no = str(h.get('RezervasyonNo') or '').strip()
+        if not no or str(h.get('KontrolTuru') or '').strip().upper() not in ('REZERVASYON', 'MANUEL'):
+            continue
+        history_by_res.setdefault(no, []).append(h)
+    for no, lst in history_by_res.items():
+        lst.sort(key=lambda r: (str(r.get('KontrolZamani') or ''), int(r.get('_mtime_ns') or 0), str(r.get('KontrolID') or '')), reverse=True)
+
+    def _history_for(res):
+        lst = history_by_res.get(res) or []
+        if not lst:
+            return {'reservationNo': res, 'count': 0, 'controlled': False, 'latest': None, 'items': []}
+        latest = lst[0]
+        return {
+            'reservationNo': res, 'count': len(lst), 'controlled': True, 'latest': latest,
+            'items': [{'KontrolID': str(x.get('KontrolID') or '')} for x in lst],
+        }
+
+    with indexed_engine.connect(_active_index_db()) as c:
+        mb51_res = c.execute(
+            "SELECT reservation, COUNT(*) events, COUNT(DISTINCT material_code) materials, "
+            "MAX(posting_date) lastDate "
+            "FROM mb51 WHERE TRIM(COALESCE(reservation,''))<>'' "
+            "GROUP BY reservation ORDER BY MAX(posting_date) DESC, reservation DESC LIMIT 250"
+        ).fetchall()
+        for r in mb51_res:
+            res = str(r['reservation'] or '').strip()
+            if not res or res in seen:
+                continue
+            zmm_n = c.execute(
+                'SELECT COUNT(*) n FROM zmm048 WHERE reservation_no=?', (res,)).fetchone()['n']
+            history = _history_for(res)
+            zmm_missing = int(zmm_n or 0) == 0
+            if not zmm_missing and not history.get('controlled') and not q:
+                continue
+            latest = history.get('latest') or {}
+            if q and q not in res.casefold() and q not in str(r['lastDate'] or '').casefold():
+                company = str(latest.get('Firma') or '').casefold()
+                depot = str(latest.get('HedefDepo') or '').casefold()
+                if q not in company and q not in depot:
+                    continue
+            seen.add(res)
+            need = 'ZMM048_YOK_MB51_VAR' if zmm_missing else 'ZMM048_VAR'
+            if history.get('controlled'):
+                need = 'REVIZYON_ADAYI' if zmm_missing else 'KAYITLI'
+            items.append({
+                'reservationNo': res,
+                'zmm048Present': not zmm_missing,
+                'mb51Events': int(r['events'] or 0),
+                'materialCount': int(r['materials'] or 0),
+                'lastMb51Date': str(r['lastDate'] or ''),
+                'controlled': bool(history.get('controlled')),
+                'controlCount': int(history.get('count') or 0),
+                'latestControlId': str(latest.get('KontrolID') or ''),
+                'company': str(latest.get('Firma') or ''),
+                'targetDepot': str(latest.get('HedefDepo') or ''),
+                'workType': str(latest.get('IsTuru') or ''),
+                'generalResult': str(latest.get('GenelSonuc') or ''),
+                'status': need,
+                'preferredSource': 'COMMITTED' if history.get('controlled') else ('MB51' if zmm_missing else 'ZMM048'),
+            })
+            if len(items) >= limit:
+                break
+        if len(items) < limit:
+            for res, lst in history_by_res.items():
+                if res in seen:
+                    continue
+                h = lst[0]
+                if q and q not in res.casefold() and q not in str(h.get('Firma') or '').casefold() and q not in str(h.get('HedefDepo') or '').casefold():
+                    continue
+                zmm_n = c.execute('SELECT COUNT(*) n FROM zmm048 WHERE reservation_no=?', (res,)).fetchone()['n']
+                zmm_missing = int(zmm_n or 0) == 0
+                if not zmm_missing and not q:
+                    continue
+                seen.add(res)
+                items.append({
+                    'reservationNo': res,
+                    'zmm048Present': not zmm_missing,
+                    'mb51Events': 0,
+                    'materialCount': int(float(h.get('FarkliMalzemeSayisi') or 0) or 0),
+                    'lastMb51Date': '',
+                    'controlled': True,
+                    'controlCount': len(lst),
+                    'latestControlId': str(h.get('KontrolID') or ''),
+                    'company': str(h.get('Firma') or ''),
+                    'targetDepot': str(h.get('HedefDepo') or ''),
+                    'workType': str(h.get('IsTuru') or ''),
+                    'generalResult': str(h.get('GenelSonuc') or ''),
+                    'status': 'ZMM048_YOK_COMMITTED' if zmm_missing else 'KAYITLI',
+                    'preferredSource': 'COMMITTED' if zmm_missing else 'ZMM048',
+                })
+                if len(items) >= limit:
+                    break
+    return {'items': items, 'total': len(items), 'query': query}
+
+
 def _first_setting_line(path: Path, default=''):
     try:
         if path.exists():
@@ -5206,6 +5526,26 @@ class Handler(BaseHTTPRequestHandler):
                 if not no:return self._send_json({'ok':False,'error':'Rezervasyon numarası gereklidir.'},400)
                 return self._send_json({'ok':True,**reservation_control_history(no)})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
+        if route == '/api/final-record/candidates':
+            try:
+                q=urllib.parse.parse_qs(parsed.query)
+                return self._send_json({'ok':True,**final_record_candidates(
+                    (q.get('q') or [''])[0], (q.get('limit') or ['80'])[0])})
+            except FileNotFoundError as exc:
+                return self._send_json({'ok':False,'code':'INDEX_MISSING','error':str(exc)},409)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if route == '/api/final-record/hydrate':
+            try:
+                q=urllib.parse.parse_qs(parsed.query);no=str((q.get('reservationNo') or [''])[0]).strip()
+                if not no:return self._send_json({'ok':False,'error':'Rezervasyon numarası gereklidir.'},400)
+                return self._send_json({'ok':True,**hydrate_final_record_reservation(no)})
+            except FileNotFoundError as exc:
+                return self._send_json({'ok':False,'code':'INDEX_MISSING','error':str(exc)},409)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},404)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/control-records':
             try:
                 q=urllib.parse.parse_qs(parsed.query);query=(q.get('q') or [''])[0];ctype=(q.get('type') or [''])[0];result=(q.get('result') or [''])[0];page=(q.get('page') or ['1'])[0];page_size=(q.get('pageSize') or ['50'])[0]
