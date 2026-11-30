@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## HTTP-API-001 — 2026-11-30 — istemci harici HTTP API kaynak adapter
+
+- Kullanıcı isteği: uzak API URL’den veri; mevcut source/ACTIVE/indeks; `0-Database` ortak klasör; sunucu kurulmaz; ortak yazılabilir SQLite yok.
+- Yeni: `http_source_adapter.py` (stdlib urllib); config `http_sources*`; arka plan refresh öncesi sync; `GET/POST /api/http-sources*`; override → `_cache_central_source`.
+- Dosyalar: `http_source_adapter.py`, `server.py`, `config.json`, `yayin_yonetimi.py`, `test_http_source_adapter.py`, Aktif `talep-c653279608e7a671`.
+- Test: `python3 -m unittest discover -s talep_work/tests` → 110 OK.
+- Kilitler: ayrı uygulama sunucusu yok; ortak yazılabilir SQLite yok; light boot HTTP beklemez.
+- PR #1 branch: `cursor/central-source-incremental-7260`.
+
 ## COORD-003 — 2026-11-28 — araştırma yanıtının metin olarak aktarılması
 
 - Cursor'un ilk canlı araştırması `CreatePlan` belgesi üretti ve terminale son metin yazmadan başarıyla bitti. Boş stdout tamamlanmış ortak tartışma sayılmadı.

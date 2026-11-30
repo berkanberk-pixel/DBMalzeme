@@ -42,6 +42,7 @@ import capacity_projection
 import capacity_source_facts
 import source_row_diff
 import revision_runtime
+import http_source_adapter
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -139,6 +140,10 @@ DEFAULT_CONFIG = {
     'silent_active_accept': True,
     'auto_final_record': True,
     'freshness_warn_hours': revision_runtime.SOURCE_FRESHNESS_WARN_HOURS,
+    'http_sources_enabled': False,
+    'http_sources': [],
+    'http_sources_on_refresh': True,
+    'http_sources_timeout_sec': 30,
 }
 
 # CSV klasör taraması pahalı olabilir. Aynı açılışta /api/files ve her /api/file
@@ -233,6 +238,18 @@ def _schedule_managed_snapshot_refresh(with_accepts=False, with_rebuild=False):
     def worker():
         global _SNAPSHOT_REFRESH_STARTED
         try:
+            # Client HTTP API → inbox/override (no app server; shared writable SQLite yok).
+            # Runs before UNC managed scan so candidates include remote payloads.
+            try:
+                cfg0 = load_config()
+                if http_source_adapter.on_refresh_enabled(cfg0):
+                    http_source_adapter.sync_sources(APP_DIR, cfg0)
+                    invalidate_source_snapshot()
+            except Exception as http_exc:
+                try:
+                    print('Arka plan HTTP kaynak: '+str(http_exc), flush=True)
+                except Exception:
+                    pass
             # Never hold _SNAPSHOT_LOCK during UNC managed scan — light boot must stay free.
             with _SNAPSHOT_MANAGED_LOCK:
                 value = managed_source_snapshot()
@@ -1851,6 +1868,36 @@ def managed_source_snapshot():
     cfg['_pending_source_updates']=pending
     cfg['_candidate_sources']=candidates
     return cfg,active,missing
+
+
+def sync_http_api_sources(force=False):
+    """Client HTTP API → inbox override → existing ACTIVE/central pipeline.
+
+    No new app server; does not open shared writable SQLite. Central publish still
+    happens only via source_update_choice / silent accept → KAYNAK_VERILERI.
+    """
+    cfg = load_config()
+    result = http_source_adapter.sync_sources(APP_DIR, cfg, force=force)
+    if result.get('staged'):
+        invalidate_source_snapshot()
+    return result
+
+
+def http_sources_status():
+    cfg = load_config()
+    last = http_source_adapter.last_sync_status()
+    return {
+        'enabled': http_source_adapter.enabled(cfg),
+        'onRefresh': http_source_adapter.on_refresh_enabled(cfg),
+        'configured': [
+            {'logical': e.get('logical'), 'url': e.get('url'), 'format': e.get('format') or ''}
+            for e in http_source_adapter.configured_entries(cfg)
+        ],
+        'lastSyncAt': last.get('at') or 0,
+        'lastResults': last.get('results') or [],
+        'writableSharedSqlite': False,
+        'appServer': False,
+    }
 
 
 def record_security_status():
@@ -4888,6 +4935,13 @@ class Handler(BaseHTTPRequestHandler):
                 payload=self._read_json(max_bytes=64*1024);result=source_update_choice(payload.get('source'),payload.get('choice'),user_context().get('login') or 'DATA_MANAGER')
                 return self._send_json({'ok':True,**result})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+        if parsed.path=='/api/http-sources/sync':
+            try:
+                payload=self._read_json(max_bytes=64*1024);force=bool((payload or {}).get('force'))
+                result=sync_http_api_sources(force=force)
+                pending=source_pending_updates(force=True) if result.get('staged') else []
+                return self._send_json({'ok':True,**result,'pendingSourceUpdates':pending,'httpSources':http_sources_status()})
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
         if parsed.path=='/api/source-select-file':
             try:
                 payload=self._read_json(max_bytes=64*1024);result=stage_source_file(payload.get('source'),user_context().get('login') or 'DATA_MANAGER')
@@ -4991,6 +5045,10 @@ class Handler(BaseHTTPRequestHandler):
                 force_mb51=str((q.get('force') or ['0'])[0]).lower() in ('1','true','yes')
                 items=build_notifications(force_mb51=force_mb51)
                 return self._send_json({'ok':True,'items':items,'openCount':sum(1 for x in items if x.get('status')=='OPEN'),'criticalCount':sum(1 for x in items if x.get('status')=='OPEN' and x.get('severity')=='CRITICAL'),'warningCount':sum(1 for x in items if x.get('status')=='OPEN' and x.get('severity')=='WARNING'),'infoCount':sum(1 for x in items if x.get('status')=='OPEN' and x.get('severity')=='INFO'),'mb51Lazy':True})
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
+        if route == '/api/http-sources':
+            try:
+                return self._send_json({'ok':True,**http_sources_status()})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/auto-final-record/run':
             try:
@@ -5292,6 +5350,12 @@ class Handler(BaseHTTPRequestHandler):
                 'autoAccept': auto_accept_results,
                 'silentActiveAccept': revision_runtime.pending_auto_accept_enabled(cfg),
                 'releaseId': RELEASE_ID or cfg.get('release_id') or '',
+                'httpSources': http_sources_status() if not light else {
+                    'enabled': http_source_adapter.enabled(cfg),
+                    'onRefresh': http_source_adapter.on_refresh_enabled(cfg),
+                    'writableSharedSqlite': False,
+                    'appServer': False,
+                },
             })
         if route == '/api/file':
             q=urllib.parse.parse_qs(parsed.query);src=(q.get('source') or [''])[0]
