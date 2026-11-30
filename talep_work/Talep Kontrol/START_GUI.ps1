@@ -45,7 +45,60 @@ $script:SessionState = Join-Path $TempDir ('session-' + $script:SessionId + '.js
 $SdkState = Join-Path $TempDir ('webview-' + $script:SessionId + '.status')
 $Log = Join-Path $env:TEMP 'YEDAS_TalepKontrol_STARTUP.log'
 $IconFile = Join-Path $Root 'assets\brand\talep-kontrol.ico'
+$IconPngFile = Join-Path $Root 'assets\brand\talep-kontrol.ico.png'
 $LogoFile = Join-Path $Root 'assets\brand\talep-kontrol-banner.png'
+# Keep the taskbar identity on Talep Kontrol instead of the PowerShell host.
+try {
+    Add-Type -Namespace TalepKontrol -Name AppUserModel -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        public static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
+'@ -ErrorAction SilentlyContinue
+    [void][TalepKontrol.AppUserModel]::SetCurrentProcessExplicitAppUserModelID('YEDAS.TalepKontrol')
+} catch {}
+function Set-TalepWindowIcon([System.Windows.Forms.Form]$form) {
+    # Prefer .ico; fall back to PNG→HICON when GDI+ rejects PNG-compressed ICO entries.
+    try {
+        if (Test-Path -LiteralPath $IconFile) {
+            $form.Icon = New-Object System.Drawing.Icon($IconFile, 256, 256)
+            return
+        }
+    } catch {
+        try {
+            if (Test-Path -LiteralPath $IconFile) {
+                $form.Icon = New-Object System.Drawing.Icon($IconFile)
+                return
+            }
+        } catch {}
+    }
+    try {
+        if (-not (Test-Path -LiteralPath $IconPngFile)) { return }
+        if (-not ('TalepKontrol.NativeIcon' -as [type])) {
+            Add-Type -Namespace TalepKontrol -Name NativeIcon -MemberDefinition @'
+                [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Auto)]
+                public static extern bool DestroyIcon(System.IntPtr handle);
+'@
+        }
+        $bmp = [System.Drawing.Image]::FromFile($IconPngFile)
+        try {
+            $square = New-Object System.Drawing.Bitmap(256, 256)
+            try {
+                $g = [System.Drawing.Graphics]::FromImage($square)
+                try {
+                    $g.Clear([System.Drawing.Color]::Transparent)
+                    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $g.DrawImage($bmp, 0, 0, 256, 256)
+                } finally { $g.Dispose() }
+                $handle = $square.GetHicon()
+                try {
+                    $tmp = [System.Drawing.Icon]::FromHandle($handle)
+                    $form.Icon = $tmp.Clone()
+                } finally {
+                    [void][TalepKontrol.NativeIcon]::DestroyIcon($handle)
+                }
+            } finally { $square.Dispose() }
+        } finally { $bmp.Dispose() }
+    } catch {}
+}
 $script:svcProc = $null
 $script:sdkProc = $null
 $script:web = $null
@@ -184,7 +237,7 @@ try {
     # The desktop window is an ordinary taskbar application, never an always-on-top overlay.
     $window.ShowInTaskbar=$true
     $window.TopMost=$false
-    if(Test-Path -LiteralPath $IconFile){$window.Icon=New-Object System.Drawing.Icon($IconFile)}
+    Set-TalepWindowIcon $window
     # The splash is intentionally compact. The real window MUST resize the
     # entire WebView host: explicitly calculate every container's bounds.
     # Relying on a nested TableLayoutPanel left the host at the splash size

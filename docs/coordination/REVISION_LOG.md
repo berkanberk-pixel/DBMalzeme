@@ -1,10 +1,18 @@
 # Revizyon günlüğü
 
+## ICON-001 — 2026-11-30 — görev çubuğu / kısayol uygulama ikonu
+
+- Kullanıcı: taskbar generic placeholder; marka ICO/EXE/kısayol yolu.
+- Kaynak `assets/brand/` geri yüklendi; `.ico` REQUIRED; BMP-dostu ICO; `START_GUI` AppUserModelID + PNG fallback; kurucu ZIP ICO önceliği; EXE gömülü ICO patch.
+- Aktif paket bu commit’te ctrlq-actions üzerine yeniden paketlendi.
+- Test: `test_app_icon_assets` 5 OK.
+- PR #1 branch: `cursor/central-source-incremental-7260`.
+
 ## DIAG-CTRLQ-002 — 2026-11-30 — Ctrl+Q İptal / Tekrar dene / Log yenile
 
 - Kullanıcı isteği: tanı konsoluna **İptal**, **Tekrar dene**, **Log yenile** aksiyonları.
 - `fetchSnapshot` AbortController paylaşımlı (`diagAbortCtl`); İptal → kullanıcı iptal mesajı; Tekrar dene → son `loadSources` opts; Log yenile → log/görev yeniden çizimi.
-- Dosyalar: `app.js`, `index.html`, `test_halit_ux_ops.py`, Aktif `talep-04ff0aec313009bf`.
+- Dosyalar: `app.js`, `index.html`, `test_halit_ux_ops.py`, Aktif `talep-04ff0aec313009bf` (sonra icon paketi üstüne bindi).
 - Brand/icon asset’lerine dokunulmadı (önceki ZIP overlay; ikon restore sibling ile çakışma yok).
 - Test: `python3 -m unittest discover -s talep_work/tests` → 110 OK.
 - PR #1 branch: `cursor/central-source-incremental-7260`.

@@ -807,11 +807,14 @@ internal sealed class Setup : Form
 
 			var brandDir = Path.Combine(stage, "assets", "brand");
 			Directory.CreateDirectory(brandDir);
-			using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("TalepKontrol.ico"))
+			var brandIco = Path.Combine(brandDir, "talep-kontrol.ico");
+			// Prefer the packaged brand ICO when present; otherwise restore from the installer resource.
+			if (!File.Exists(brandIco))
 			{
+				using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("TalepKontrol.ico");
 				if (stream != null)
 				{
-					using var output = File.Create(Path.Combine(brandDir, "talep-kontrol.ico"));
+					using var output = File.Create(brandIco);
 					stream.CopyTo(output);
 				}
 			}
@@ -982,7 +985,7 @@ internal sealed class Setup : Form
 		var required = new HashSet<string>(new[]
 		{
 			"Talep Kontrol.vbs", "AUTO_BASLAT.ps1", "otomatik_guncelleyici.py", "START_GUI.ps1", "server.py", "index.html", "config.json", "windows_launcher.py",
-			"PYTHON_BOOTSTRAP.ps1", "WEBVIEW2_HAZIRLA.ps1", "amount-analysis.css", "app.js", "assets/brand/talep-kontrol-kurumsal.png", "assets/brand/talep-kontrol.ico.png",
+			"PYTHON_BOOTSTRAP.ps1", "WEBVIEW2_HAZIRLA.ps1", "amount-analysis.css", "app.js", "assets/brand/talep-kontrol-kurumsal.png", "assets/brand/talep-kontrol.ico", "assets/brand/talep-kontrol.ico.png",
 			"brand-v1.css", "desktop-status.css", "desktop-status.js", "export-utils.js", "form-elements.css", "help-ui.css", "help-ui.js",
 			"operations-experience.css", "operations-experience.js", "operations-tables.js", "operations-work.css", "operations-work.js", "responsive.css",
 			"startup_runner.py", "styles.css", "ux28j.css", "ux28j.js", "webgl-themes28l.css", "webgl-themes28l.js", "control_read_index.py",
