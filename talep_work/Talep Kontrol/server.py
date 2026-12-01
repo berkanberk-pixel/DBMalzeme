@@ -2764,10 +2764,236 @@ def _control_bundle_csvs(control_id):
     return header, materials, projects
 
 
+def _depot_work_type(uy, dy):
+    """TANIMLAR depo iş türü; yoksa boş (Tesis sayılmaz)."""
+    uy, dy = str(uy or '').strip(), str(dy or '').strip()
+    if not (uy and dy):
+        return ''
+    try:
+        with indexed_engine.connect(_active_index_db()) as c:
+            row = c.execute('SELECT work_type FROM depots WHERE uy=? AND dy=? LIMIT 1', (uy, dy)).fetchone()
+            return str((row['work_type'] if row else '') or '').strip()
+    except Exception:
+        return ''
+
+
+def _resolve_mb51_row_uom(connection, material_code, source_uy, target_uy, mb51_uom):
+    """Talep birimi: dolu MB51 → tekil MB52; boş/çoklu → '' (fail-closed)."""
+    uom = mb51_reconciliation.unit(mb51_uom)
+    if uom:
+        return uom
+    code = mb51_reconciliation.text(material_code)
+    plants = [p for p in (mb51_reconciliation.text(source_uy), mb51_reconciliation.text(target_uy)) if p]
+    if not code or not plants:
+        return ''
+    placeholders = ','.join('?' for _ in plants)
+    rows = connection.execute(
+        f'SELECT DISTINCT uom FROM mb52 WHERE material_code=? AND plant IN ({placeholders})',
+        [code, *plants]).fetchall()
+    units = {mb51_reconciliation.unit(r[0]) for r in rows if mb51_reconciliation.text(r[0])}
+    return units.pop() if len(units) == 1 else ''
+
+
+def _reservation_latest_onayla(res):
+    """Son COMMITTED pakette ONAYLA kalemleri; geçmiş yoksa (None, [], history)."""
+    history = reservation_control_history(res, force=False)
+    if not history.get('controlled'):
+        return None, [], history
+    cid = str((history.get('latest') or {}).get('KontrolID') or '').strip()
+    if not cid:
+        return None, [], history
+    header0, materials0, _projects = _control_bundle_csvs(cid)
+    if not header0 or not materials0:
+        return cid, [], history
+    onayla = [r for r in materials0 if str(r.get('KalemKarari') or '').upper() == 'ONAYLA'
+              and float(r.get('OnaylananMiktar') or r.get('Miktar') or 0) > 0]
+    return cid, onayla, history
+
+
+def _build_mb51_direct_control_payload(res, rows, work_type):
+    """MB51 hydrate satırlarından ilk kesin kayıt payload'u (Tesis dışı)."""
+    if not rows:
+        raise ValueError('MB51 satırı yok.')
+    first = rows[0]
+    source_uy = str(first.get('sourceUY') or '').strip()
+    source_dy = str(first.get('sourceDY') or '').strip()
+    target_uy = str(first.get('recvUY') or '').strip()
+    target_dy = str(first.get('recvDY') or '').strip()
+    if not all((source_uy, source_dy, target_uy, target_dy)) or (source_uy, source_dy) == (target_uy, target_dy):
+        raise ValueError('MB51 kaynak/hedef depo eksik veya aynı.')
+    materials = []
+    with indexed_engine.connect(_active_index_db()) as c:
+        for i, r in enumerate(rows, start=1):
+            code = str(r.get('materialCode') or '').strip()
+            qty = float(r.get('qty') or 0)
+            if not code or qty <= 0:
+                continue
+            uom = _resolve_mb51_row_uom(c, code, r.get('sourceUY') or source_uy, r.get('recvUY') or target_uy, r.get('uom'))
+            if not uom:
+                raise ValueError(code + ': MB51/MB52 ölçü birimi doğrulanamadı.')
+            materials.append({
+                'SiraNo': str(i),
+                'RezervasyonKalemNo': str(r.get('itemNo') or i),
+                'KaynakSatirNo': str(r.get('rowNo') or i),
+                'MalzemeKodu': code,
+                'MalzemeTanimi': str(r.get('materialDesc') or '').strip(),
+                'Miktar': qty,
+                'OnaylananMiktar': qty,
+                'Birim': uom,
+                'KaynakSatirSayisi': '1',
+                'KalemKarari': 'ONAYLA',
+                'KararGerekcesi': 'MB51_FIILI',
+                'KararAciklamasi': 'Tesis hariç: Kaydedilmiş Kontrol olmadan MB51 fiili kesin kayıt',
+                'KontrolNotu': 'AUTO_FINAL_MB51_DIREKT',
+                'MB51FiiliMiktar': qty,
+                'MB51MutabakatDurumu': 'MUTABIK',
+            })
+    if not materials:
+        raise ValueError('MB51 net miktarı pozitif malzeme yok.')
+    header = {
+        'KontrolTuru': 'REZERVASYON',
+        'RezervasyonNo': res,
+        'KaynakUY': source_uy,
+        'KaynakDepo': source_dy,
+        'KaynakDepoTanimi': str(first.get('sourceDYDesc') or '').strip(),
+        'HedefUY': target_uy,
+        'HedefDepo': target_dy,
+        'HedefDepoTanimi': str(first.get('recvUYDesc') or '').strip(),
+        'IsTuru': work_type or '',
+        'Firma': '',
+        'Sozlesme': '',
+        'ToplamListeSatiri': str(len(materials)),
+        'FarkliMalzemeSayisi': str(len({m['MalzemeKodu'] for m in materials})),
+        'OnaylananKalemSayisi': str(len(materials)),
+        'OnaylanmayanKalemSayisi': '0',
+        'BekletilenKalemSayisi': '0',
+        'KararVerilmemisKalemSayisi': '0',
+        'KalemKararModeli': 'MB51_DIREKT',
+        'GenelSonuc': 'MB51_DIREKT_KESIN',
+        'TeminatSonucu': 'MB51_DIREKT',
+        'KesifSonucu': 'MB51_DIREKT',
+        'ProjeDagilimSonucu': 'GEREKMEZ',
+        'KayitIslemi': 'OTOMATIK_KESIN_KAYIT_MB51_DIREKT',
+        'SAPOnayiDegildir': 'EVET',
+        'Uyarilar': 'Halit: Tesis hariç MB51 fiili → kesin kayıt (önceki ONAYLA COMMITTED yok)',
+    }
+    return {'header': header, 'materials': materials, 'projects': []}
+
+
+def _try_auto_final_mb51_direct(limit=20, exclude_reservations=None):
+    """Geçmiş ONAYLA COMMITTED yokken Tesis dışı MB51 → ilk/revizyon kesin kayıt.
+
+    Kapasite ve ortak bakiye doğrulanamazsa yazmaz (fail-closed). Ortak yazılabilir SQLite yok.
+    """
+    written, errors = [], []
+    exclude = set(exclude_reservations or ())
+    if not _engine_ready_now():
+        return written, [{'reservationNo': '', 'error': 'index_not_ready'}]
+    try:
+        database = _active_index_db()
+        with indexed_engine.connect(database) as c:
+            mb51_res = c.execute(
+                "SELECT reservation FROM mb51 WHERE TRIM(COALESCE(reservation,''))<>'' "
+                "GROUP BY reservation ORDER BY MAX(posting_date) DESC, reservation DESC LIMIT 120"
+            ).fetchall()
+            candidates = [str(r['reservation'] or '').strip() for r in mb51_res]
+    except Exception as exc:
+        return written, [{'reservationNo': '', 'error': str(exc)}]
+    for res in candidates:
+        if len(written) >= limit:
+            break
+        if not res or res in exclude:
+            continue
+        cid, onayla, history = _reservation_latest_onayla(res)
+        if onayla:
+            # Ön onaylı yol try_auto_final_records içinde işlenir.
+            continue
+        try:
+            with indexed_engine.connect(_active_index_db()) as c:
+                rows = _hydrate_rows_from_mb51(c, res)
+            if not rows:
+                continue
+            target_uy = str(rows[0].get('recvUY') or '').strip()
+            target_dy = str(rows[0].get('recvDY') or '').strip()
+            work_type = _depot_work_type(target_uy, target_dy)
+            if revision_runtime.is_tesis_work(work_type):
+                continue
+            payload = _build_mb51_direct_control_payload(res, rows, work_type)
+            header0 = payload['header']
+            materials0 = payload['materials']
+            # Fiili doğrula — her malzeme için MB51 reconcile
+            realized = []
+            for row in materials0:
+                mat = str(row.get('MalzemeKodu') or '').strip()
+                approved = float(row.get('OnaylananMiktar') or 0)
+                rec = _mb51_reconcile(res, mat, approved, mb51_reconciliation.header_scope(header0, str(row.get('Birim') or '')))
+                if not revision_runtime.auto_final_eligible(False, rec):
+                    raise ValueError(mat + ': MB51 fiili doğrulanamadı (' + str(rec.get('error') or rec.get('status') or '') + ')')
+                realized.append((row, rec))
+            digest = hashlib.sha256('|'.join(
+                f"{r.get('MalzemeKodu')}:{rec.get('actualQty')}:{rec.get('status')}" for r, rec in realized
+            ).encode()).hexdigest()[:16]
+            prev_key = cid or 'NONE'
+            key = revision_runtime.build_auto_final_key(res, 'MB51_DIREKT|' + prev_key, digest)
+            if revision_runtime.auto_final_already_done(key):
+                continue
+            balances = commitment_context(header0.get('HedefUY'), header0.get('HedefDepo'))
+            if not balances.get('verified'):
+                errors.append({'reservationNo': res, 'error': 'balance_unverified'})
+                continue
+            payload_header = dict(header0)
+            payload_header['BalanceDigest'] = balances.get('balanceDigest')
+            materials_payload = []
+            for row, rec in realized:
+                m = revision_runtime.apply_mb51_absolute(row, rec)
+                m['KontrolNotu'] = (str(m.get('KontrolNotu') or '') + ' AUTO_FINAL_MB51_DIREKT').strip()
+                materials_payload.append(m)
+            capacity_request = capacity_request_from_control(
+                {'header': payload_header, 'materials': materials_payload, 'projects': []})
+            if capacity_request:
+                checked = capacity_context(capacity_request)
+                payload_header['CapacityRequestDigest'] = checked.get('requestDigest')
+                payload_header['SourceCoverageDigest'] = checked.get('coverageDigest')
+                if not checked.get('eligible'):
+                    errors.append({'reservationNo': res, 'error': 'capacity_ineligible'})
+                    continue
+            allow_repeat = bool(history.get('controlled') and cid)
+            result = save_control_payload(
+                {'header': payload_header, 'materials': materials_payload, 'projects': []},
+                allow_repeat=allow_repeat,
+                expected_previous_control_id=cid if allow_repeat else None,
+            )
+            revision_runtime.mark_auto_final_done(key)
+            DATA_ARCH_V2.audit('CONTROL', 'AUTO_FINAL_MB51_DIREKT', user_context().get('login') or 'SYSTEM', 'CONTROL',
+                              result.get('controlId'), {
+                                  'reservationNo': res, 'previousControlId': cid or '', 'digest': digest,
+                                  'mb51Direct': True, 'historyControlled': bool(history.get('controlled')),
+                              })
+            written.append(result)
+            exclude.add(res)
+            d = _notif_state()
+            _notif_upsert(d, 'AUTO-FINAL-DIRECT-' + str(result.get('controlId')),
+                          'MB51 direkt kesin kayıt',
+                          f"{res}: önceki ONAYLA yok; MB51 fiili → {result.get('controlId')}.",
+                          'INFO', 'MB51',
+                          {'reservationNo': res, 'controlId': result.get('controlId'), 'mb51Direct': True},
+                          [{'label': 'Kayıtlar', 'action': 'OPEN_RECORDS'}])
+            _save_notif_state(d)
+        except Exception as exc:
+            errors.append({'reservationNo': res, 'error': str(exc)})
+            try:
+                DATA_ARCH_V2.audit('CONTROL', 'AUTO_FINAL_MB51_DIREKT_FAILED', 'SYSTEM', 'CONTROL', res,
+                                  {'reservationNo': res, 'error': str(exc)})
+            except Exception:
+                pass
+    return written, errors
+
+
 def try_auto_final_records(limit=20):
     """[3] Tesis dışı: MB51 fiili → otomatik kesin kayıt (yetkili+audit).
 
-    MB51 mutlak: miktar farkında fiili kazanır (OnaylananMiktar ← actualQty).
+    1) Önceki ONAYLA COMMITTED varsa: MB51 mutlak (OnaylananMiktar ← actualQty).
+    2) ONAYLA geçmişi yoksa (Halit 2026-12-01): MB51 hydrate ile direkt COMMITTED.
     Tesis: otomatik yazma yok. Ortak yazılabilir SQLite yok — COMMITTED bundle.
     """
     cfg = load_config()
@@ -2783,6 +3009,7 @@ def try_auto_final_records(limit=20):
         except Exception as exc:
             return {'ok': False, 'error': str(exc), 'written': []}
         seen_res = set()
+        written_res = set()
         for h in headers:
             if len(written) >= limit:
                 break
@@ -2864,6 +3091,7 @@ def try_auto_final_records(limit=20):
                                       'mb51Absolute': bool(mb51_overrides), 'mb51Overrides': mb51_overrides,
                                   })
                 written.append(result)
+                written_res.add(res)
                 d = _notif_state()
                 _notif_upsert(d, 'AUTO-FINAL-DONE-' + str(result.get('controlId')),
                               'Otomatik kesin kayıt yazıldı',
@@ -2878,6 +3106,12 @@ def try_auto_final_records(limit=20):
                     DATA_ARCH_V2.audit('CONTROL', 'AUTO_FINAL_RECORD_FAILED', 'SYSTEM', 'CONTROL', cid, {'reservationNo': res, 'error': str(exc)})
                 except Exception:
                     pass
+        # Halit: ONAYLA geçmişi olmayan MB51 rezervasyonları → direkt kesin (Tesis hariç)
+        if len(written) < limit:
+            direct_written, direct_errors = _try_auto_final_mb51_direct(
+                limit=limit - len(written), exclude_reservations=written_res)
+            written.extend(direct_written)
+            errors.extend(direct_errors)
     return {'ok': True, 'written': written, 'errors': errors}
 
 
