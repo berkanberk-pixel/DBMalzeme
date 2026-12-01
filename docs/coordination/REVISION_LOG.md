@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## UPD-003 — 2026-12-01 — Dilim A: banner Güncelle & yeniden başlat
+
+- Halit: «sırayla başlayalım» — MVP dilim A (Yönetim menüsü / B / C yok).
+- Davranış: tıklanabilir güncelleme balonu → panel: **Durum** · **Güncelle & yeniden başlat** (shutdown→`otomatik_guncelleyici`→`AUTO_BASLAT`) · **Sonra**.
+- Host: `START_GUI` WebMessage `talep-package-apply`; yedek `POST /api/package-update/apply`. Canlı swap yok.
+- A2 (kapanış uyarısı + in-flight overlay) plan’a not; A’yı bloklamaz — sonraki dilim.
+- Aktif: `talep-d26814d27457e07d` (sha256 `8fb41a564a910017732089745506160b19c1d5be8087d023dee9fcd29900d0ff`).
+- Test: `tests.test_otomatik_guncelleyici` 10 OK (banner wiring dahil).
+
 ## UPD-002 — 2026-12-01 — Güncelleme uyarısı sonsuz döngü
 
 - Halit: yeniden açışta hâlâ «Ağda yeni Aktif paket var… kapatıp açın».
