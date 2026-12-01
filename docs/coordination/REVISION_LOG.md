@@ -1,5 +1,12 @@
 # Revizyon günlüğü
 
+## MB51-TEKRAR-001 — 2026-12-01 — MUTABIK sonrası gereksiz Tekrar durduruldu
+
+- Halit: 25900977 R1/R2/R3 Tekrar — MB51 kesin olduktan sonra neden yeniden yazılıyor?
+- Kök: auto-final poll; in-memory done; `MB51_DIREKT` KayitIslemi/`digest∈özet` skip kırık → MUTABIK iken yeni COMMITTED.
+- Düzeltme: `_auto_final_already_settled` + malzeme parmak izi; farkta tek MB51 mutlak yazma.
+- Test: `NoNeedlessTekrarTests` (+ mevcut direct/absolute).
+
 ## MB51-DIREKT-001 — 2026-12-01 — Tesis hariç MB51 → kesin (ONAYLA geçmişi yok)
 
 - Halit: Kaydedilmiş Kontrol / ONAYLA COMMITTED olmasa da Tesis dışı MB51 fiili otomatik kesin kayıt.

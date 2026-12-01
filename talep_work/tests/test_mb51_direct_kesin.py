@@ -247,5 +247,88 @@ class LegacyAutoFinalStillWorks(unittest.TestCase):
         self.assertEqual(saved['payload']['header']['KayitIslemi'], 'OTOMATIK_KESIN_KAYIT_MB51_MUTLAK')
 
 
+class NoNeedlessTekrarTests(unittest.TestCase):
+    def setUp(self):
+        rr.reset_auto_final_done()
+
+    def test_mutabik_settled_skips_rewrite(self):
+        """25900977 tipi: MUTABIK kesin sonrası poll tekrar COMMITTED yazmamalı."""
+        import server as srv
+
+        header = {
+            'KontrolID': 'KD-R1', 'RezervasyonNo': '25900977', 'IsTuru': 'KET',
+            'HedefUY': 'Y201', 'HedefDepo': 'D01', 'KaynakUY': 'Y100', 'KaynakDepo': 'K01',
+            'KayitIslemi': 'OTOMATIK_KESIN_KAYIT_MB51_DIREKT',
+            'MB51MutabakatOzeti': '5100100001:MUTABIK',
+        }
+        materials = [{
+            'MalzemeKodu': '5100100001', 'KalemKarari': 'ONAYLA',
+            'OnaylananMiktar': 5, 'Miktar': 5, 'Birim': 'AD',
+        }]
+        rec = {
+            'verified': True, 'found': True, 'status': 'MUTABIK',
+            'actualQty': 5, 'approvedQty': 5, 'pendingQty': 0, 'excessQty': 0,
+            'state': 'MATCHED', 'lastDate': '2026-12-01', 'error': '',
+        }
+        with mock.patch.object(srv, 'load_config', return_value={'auto_final_record': True}), \
+             mock.patch.object(srv.central_security, 'final_record_allowed_here', return_value=True), \
+             mock.patch.object(srv, 'record_header_rows', return_value=[header]), \
+             mock.patch.object(srv, '_control_bundle_csvs', return_value=(header, materials, [])), \
+             mock.patch.object(srv, '_mb51_reconcile', return_value=rec), \
+             mock.patch.object(srv, '_try_auto_final_mb51_direct', return_value=([], [])), \
+             mock.patch.object(srv, 'save_control_payload') as save_mock:
+            # Belleği temizle — process restart simülasyonu
+            rr.reset_auto_final_done()
+            result = srv.try_auto_final_records(limit=5)
+            rr.reset_auto_final_done()
+            result2 = srv.try_auto_final_records(limit=5)
+        self.assertEqual(result.get('written'), [])
+        self.assertEqual(result2.get('written'), [])
+        save_mock.assert_not_called()
+
+    def test_fiili_fark_still_rewrites_once(self):
+        import server as srv
+
+        header = {
+            'KontrolID': 'KD-OLD', 'RezervasyonNo': '25900977', 'IsTuru': 'BAKIM',
+            'HedefUY': 'Y201', 'HedefDepo': 'D01', 'KaynakUY': 'Y100', 'KaynakDepo': 'K01',
+            'KayitIslemi': 'KALEM_BAZLI_KARAR_KAYDEDILDI',
+        }
+        materials = [{
+            'MalzemeKodu': '5100100001', 'KalemKarari': 'ONAYLA',
+            'OnaylananMiktar': 10, 'Miktar': 10, 'Birim': 'AD',
+        }]
+        rec = {
+            'verified': True, 'found': True, 'status': 'FIILI_MIKTAR_FARKI',
+            'actualQty': 8, 'approvedQty': 10, 'pendingQty': 0, 'excessQty': 0,
+            'state': 'PARTIAL', 'lastDate': '2026-12-01', 'error': '',
+        }
+        with mock.patch.object(srv, 'load_config', return_value={'auto_final_record': True}), \
+             mock.patch.object(srv.central_security, 'final_record_allowed_here', return_value=True), \
+             mock.patch.object(srv, 'record_header_rows', return_value=[header]), \
+             mock.patch.object(srv, '_control_bundle_csvs', return_value=(header, materials, [])), \
+             mock.patch.object(srv, '_mb51_reconcile', return_value=rec), \
+             mock.patch.object(srv, 'commitment_context', return_value={'verified': True, 'balanceDigest': 'bd', 'items': []}), \
+             mock.patch.object(srv, 'capacity_request_from_control', return_value=None), \
+             mock.patch.object(srv, 'save_control_payload', return_value={'controlId': 'KD-NEW'}) as save_mock, \
+             mock.patch.object(srv, 'user_context', return_value={'login': 'x'}), \
+             mock.patch.object(srv, '_notif_state', return_value={'items': {}}), \
+             mock.patch.object(srv, '_notif_upsert'), \
+             mock.patch.object(srv, '_save_notif_state'), \
+             mock.patch.object(srv, '_try_auto_final_mb51_direct', return_value=([], [])), \
+             mock.patch.object(srv.DATA_ARCH_V2, 'audit'):
+            result = srv.try_auto_final_records(limit=5)
+        self.assertEqual(len(result.get('written') or []), 1)
+        save_mock.assert_called_once()
+
+    def test_settled_helper(self):
+        import server as srv
+        row = {'MalzemeKodu': '1', 'OnaylananMiktar': 3, 'Miktar': 3}
+        rec_ok = {'status': 'MUTABIK', 'verified': True, 'found': True, 'actualQty': 3}
+        rec_diff = {'status': 'FIILI_MIKTAR_FARKI', 'verified': True, 'found': True, 'actualQty': 2}
+        self.assertTrue(srv._auto_final_already_settled([(row, rec_ok)]))
+        self.assertFalse(srv._auto_final_already_settled([(row, rec_diff)]))
+
+
 if __name__ == '__main__':
     unittest.main()
