@@ -4098,7 +4098,7 @@ function renderSessionUser(){
   if($('#dcSessionCard'))$('#dcSessionCard').innerHTML=`<div><span>Windows Kullanıcısı</span><strong>${esc(login)}</strong></div><div><span>Bilgisayar</span><strong>${esc(c.computerName||'—')}</strong></div><div><span>Oturum Başlangıcı</span><strong>${dcFormatTime(c.sessionStartedAt)}</strong></div><div><span>Rol</span><strong>${esc(roleLabel(r.role))}</strong></div><div><span>Birincil İller</span><strong>${esc(primary.join(', ')||'—')}</strong></div><div><span>Yedek İller</span><strong>${esc(backup.join(', ')||'—')}</strong></div><div><span>IP</span><strong>${esc(c.ip||'—')}</strong></div><div><span>Build</span><strong>${esc(c.appBuild||'—')}</strong></div>`;
 }
 async function loadUserContext(silent=false){
-  try{const data=await fetchApiJson('/api/user-context?ts='+Date.now(),{},10000);state.meta.userContext=data;renderSessionUser();return data}catch(e){if(!silent)toast('Windows oturum bilgisi alınamadı: '+e.message,'error');return null}
+  try{const data=await fetchApiJson('/api/user-context?ts='+Date.now(),{},10000);state.meta.userContext=data;renderSessionUser();syncAktifAdminTabVisibility();return data}catch(e){if(!silent)toast('Windows oturum bilgisi alınamadı: '+e.message,'error');return null}
 }
 function renderUserResponsibilities(){
   const users=userResponsibilityState.users||{},body=$('#dcUsersBody');if(!body)return;
@@ -4190,10 +4190,27 @@ const dcState={health:null,config:null,snapshots:[],actions:[],quarantine:[],arc
 function dcStatusBadge(v){const x=String(v||'').toUpperCase();const cls=x==='NORMAL'||x==='ACTIVE'||x==='READY'?'ok':x==='WARNING'||x==='STALE'||x==='REBUILDING'?'warn':x==='CRITICAL'||x==='FAILED'||x==='MISSING'?'bad':'neutral';return `<span class="records-pill ${cls}">${esc(v||'—')}</span>`}
 function dcFormatTime(v){if(!v)return '—';try{return new Date(v).toLocaleString('tr-TR')}catch(_){return esc(v)}}
 function dcHealthCell(actual,target,label){return String(actual||'').toUpperCase()===target?`<span class="health-state-dot ${target.toLowerCase()} on" title="${label}">${label}</span>`:'<span class="health-state-empty">—</span>'}
-function showDataCenter(){activateStandaloneView('dataCenterView');loadDataCenter()}
-function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);loadDataCenter()}
+function showDataCenter(){activateStandaloneView('dataCenterView');syncAktifAdminTabVisibility();loadDataCenter()}
+function isAktifAdminAllowed(){
+  const ctx=state.meta.userContext||{};
+  if(ctx.aktifAdminAllowed===true)return true;
+  const role=String(ctx.responsibility?.role||'').toUpperCase();
+  return role==='ADMINISTRATOR';
+}
+function syncAktifAdminTabVisibility(){
+  const tab=$('.dc-tab[data-dc-tab="aktifAdmin"]');
+  if(!tab)return;
+  const allow=isAktifAdminAllowed();
+  tab.hidden=!allow;
+  if(!allow&&tab.classList.contains('active')){
+    const health=$('.dc-tab[data-dc-tab="health"]');
+    if(health)health.click();
+  }
+}
+function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);if(tab==='aktifAdmin')loadAktifAdminPane(false);loadDataCenter()}
 let dcLoadGeneration=0;
 let httpApiDraft={entries:[]};
+let aktifAdminState={data:null};
 async function loadHttpApiPane(force){
   const status=$('#dcHttpApiStatus');
   try{
@@ -4294,11 +4311,107 @@ async function syncHttpApiNow(){
   }catch(e){toast('HTTP sync hatası: '+e.message,'error',7000)}
   finally{if(btn)btn.disabled=false}
 }
+function renderAktifAdminPane(data){
+  const st=data||aktifAdminState.data||{};
+  const status=$('#dcAktifAdminStatus');
+  if(status){
+    status.className=st.error?'decision-save-status bad':'muted';
+    status.textContent=st.error
+      ?('Aktif paneli: '+st.error)
+      :(st.reachable
+        ?(`Aktif okundu · paket ${(st.packages||[]).length} · yerel ${st.localReleaseId||'—'} ↔ ağ ${st.manifest?.releaseId||'—'}`)
+        :'Aktif paylaşımı okunamadı veya yapılandırılmamış.');
+  }
+  if($('#dcAktifLocalRelease'))$('#dcAktifLocalRelease').textContent=st.localReleaseId||'—';
+  if($('#dcAktifLocalBuild'))$('#dcAktifLocalBuild').textContent='build '+(st.localBuild||'—');
+  if($('#dcAktifRemoteRelease'))$('#dcAktifRemoteRelease').textContent=st.manifest?.releaseId||'—';
+  if($('#dcAktifRemoteSha')){
+    const sha=st.manifest?.sha256||'';
+    $('#dcAktifRemoteSha').textContent=sha?('sha '+sha.slice(0,16)+'…'):'sha —';
+  }
+  if($('#dcAktifReceiptRelease'))$('#dcAktifReceiptRelease').textContent=st.receipt?.releaseId||'—';
+  if($('#dcAktifReceiptWhen'))$('#dcAktifReceiptWhen').textContent=st.receipt?.installedUtc?dcFormatTime(st.receipt.installedUtc):(st.receiptPath||'—');
+  const verify=st.verify;
+  if($('#dcAktifVerifyState'))$('#dcAktifVerifyState').textContent=verify?(verify.ok?'Uyumlu':'Uyumsuz / hata'):'—';
+  if($('#dcAktifVerifyDetail')){
+    $('#dcAktifVerifyDetail').textContent=verify
+      ?(verify.error||((verify.sha256?verify.sha256.slice(0,16)+'… · ':'')+(verify.sizeBytes!=null?verify.sizeBytes+' bayt':'OK')))
+      :'Henüz çalıştırılmadı';
+  }
+  if($('#dcAktifManifestDetail')){
+    const m=st.manifest||{};
+    const lines=[
+      'update_share : '+(st.updateShare||'—'),
+      'Aktif kök   : '+(st.aktifRoot||'—'),
+      'release_id  : '+(m.releaseId||'—'),
+      'package     : '+(m.package||'—'),
+      'sha256      : '+(m.sha256||'—'),
+      'size_bytes  : '+(m.sizeBytes!=null?m.sizeBytes:'—'),
+      'published   : '+(m.publishedUtc||'—'),
+      'notes       : '+(m.notes||'—'),
+      'son_kurulum : '+(st.receiptPath||'—'),
+      'kurulum dir : '+(st.localInstallDir||'—'),
+    ];
+    $('#dcAktifManifestDetail').textContent=lines.join('\n');
+  }
+  if($('#dcAktifPackagesBody')){
+    const rows=st.packages||[];
+    $('#dcAktifPackagesBody').innerHTML=rows.length?rows.map(p=>`<tr>
+      <td><strong>${esc(p.releaseId||'')}</strong>${p.isCurrent?' <span class="records-pill ok">Aktif</span>':''}</td>
+      <td>${p.exists?'Var':'Yok'}</td>
+      <td>${p.sizeBytes!=null?esc(String(p.sizeBytes)):'—'}</td>
+      <td>${p.sizeMatchesManifest===true?'Boyut OK':p.sizeMatchesManifest===false?'Boyut ≠':(p.isCurrent?'—':'')}</td>
+      <td><code title="${esc(p.path||'')}">${esc(p.path||'')}</code></td>
+    </tr>`).join(''):'<tr><td colspan="5">Paket klasörü boş veya erişilemedi.</td></tr>';
+  }
+  if($('#dcAktifCopySteps')){
+    const steps=st.copyInstructions||[];
+    $('#dcAktifCopySteps').innerHTML=steps.length?steps.map(s=>`<li>${esc(s)}</li>`).join(''):'<li>Talimat yok.</li>';
+  }
+}
+async function loadAktifAdminPane(verify){
+  syncAktifAdminTabVisibility();
+  if(!isAktifAdminAllowed()){
+    if($('#dcAktifAdminStatus')){$('#dcAktifAdminStatus').className='decision-save-status bad';$('#dcAktifAdminStatus').textContent='Bu sekme yalnız yönetici hesabına açıktır.'}
+    return null;
+  }
+  const status=$('#dcAktifAdminStatus');
+  if(status){status.className='muted';status.textContent=verify?'ZIP doğrulanıyor…':'Aktif durumu yükleniyor…'}
+  try{
+    const data=await fetchApiJson('/api/data-center/aktif-admin?verify='+(verify?'1':'0')+'&ts='+Date.now(),{},verify?120000:20000);
+    aktifAdminState.data=data;
+    renderAktifAdminPane(data);
+    if(verify){
+      if(data.verify?.ok)toast('Aktif ZIP manifest ile uyumlu.','success',5500);
+      else toast('ZIP doğrulama: '+(data.verify?.error||data.error||'sonuç yok'),'warn',7500);
+    }
+    return data;
+  }catch(e){
+    const denied=/403|yönetici|AD_ADMIN/i.test(String(e.message||e));
+    if(denied)syncAktifAdminTabVisibility();
+    if(status){status.className='decision-save-status bad';status.textContent='Aktif paneli: '+(e.message||e)}
+    if(!denied)toast('Aktif paneli yüklenemedi: '+e.message,'error',7000);
+    return null;
+  }
+}
+async function refreshAktifAdminLocalIndex(){
+  const btn=$('#dcAktifAdminIndexBtn');if(btn)btn.disabled=true;
+  try{
+    toast('Yerel kaynak/indeks yenilemesi başlatıldı…','info',4500);
+    await loadSources({silent:true,forceScan:true});
+    toast(state.meta.dataEngine?.building
+      ?'Tarama bitti; indeks arka planda güncelleniyor.'
+      :'Yerel kaynaklar yenilendi.','success',5500);
+  }catch(e){toast('Yerel indeks yenileme: '+e.message,'error',7000)}
+  finally{if(btn)btn.disabled=false}
+}
 async function loadDataCenter(){
   const generation=++dcLoadGeneration;
   const alert=$('#dcAlert'), errors=[];
+  syncAktifAdminTabVisibility();
   const tab=$('.dc-tab.active')?.dataset.dcTab||'health';
   if(tab==='httpApi'){await loadHttpApiPane(true);if(alert)alert.hidden=true;return}
+  if(tab==='aktifAdmin'){await loadAktifAdminPane(false);if(alert)alert.hidden=true;return}
   const queriesByTab={
     snapshots:[['snapshots','Geçmiş','/api/data-center/snapshots?limit=300',30000,true]],
     actions:[['actions','Aksiyonlar','/api/data-center/actions',30000,true]],
@@ -4402,6 +4515,9 @@ function initEvents(){
   if($('#dcHttpApiSyncBtn'))$('#dcHttpApiSyncBtn').onclick=syncHttpApiNow;
   if($('#dcHttpApiSaveBtn'))$('#dcHttpApiSaveBtn').onclick=async()=>{try{await saveHttpApiPane()}catch(e){toast('HTTP API kayıt hatası: '+e.message,'error',7000)}};
   if($('#dcHttpApiAddBtn'))$('#dcHttpApiAddBtn').onclick=addHttpApiDraftEntry;
+  if($('#dcAktifAdminRefreshBtn'))$('#dcAktifAdminRefreshBtn').onclick=()=>loadAktifAdminPane(false);
+  if($('#dcAktifAdminVerifyBtn'))$('#dcAktifAdminVerifyBtn').onclick=()=>loadAktifAdminPane(true);
+  if($('#dcAktifAdminIndexBtn'))$('#dcAktifAdminIndexBtn').onclick=refreshAktifAdminLocalIndex;
   if($('#dcIntegrityRunBtn'))$('#dcIntegrityRunBtn').onclick=async()=>{const b=$('#dcIntegrityRunBtn');b.disabled=true;try{toast('Bütünlük kontrolü başlatıldı…');await fetchApiJson('/api/data-center/integrity/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},120000);toast('Bütünlük kontrolü tamamlandı.');await loadDataCenter()}catch(e){toast('Bütünlük kontrolü hatası: '+e.message)}finally{b.disabled=false}};
   if($('#dcSnapshotSource'))$('#dcSnapshotSource').onchange=renderDcSnapshots;
   $$('.control-mode-btn').forEach(b=>b.onclick=()=>setControlMode(b.dataset.controlMode));

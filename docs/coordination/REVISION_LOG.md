@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## ADM-AKTIF-001 — 2026-12-01 — Dilim B: Veri Merkezi Aktif admin paneli
+
+- Halit: A+A2 sonrası dilim B — rol-kapılı Aktif paneli Veri Merkezi’nde; «Yönetim» menü yok.
+- Sekme «Aktif Paket» (yalnız `aktifAdminAllowed` / ADMINISTRATOR): manifest, Paketler listesi, son_kurulum, kopya talimatı, ZIP doğrula (yazmadan), yerel indeks yenile.
+- API: `GET /api/data-center/aktif-admin?verify=0|1` → 403 yetkisizde.
+- UX28J grup etiketi «Yetki / Rapor» (ana nav Yönetim eklenmedi).
+- Aktif: `talep-78bfa7038df39740` (sha256 `8611d8d131fe34458305ba8ffc8265b311d272f8f7a5ac13e0ceb54a4a97d7f9`).
+- Test: `tests.test_aktif_admin_panel` 3 OK.
+
 ## UX-CLOSE-001 — 2026-12-01 — Dilim A2: kapanış uyarısı + in-flight overlay
 
 - Halit: kapatırken uyarı; in-flight/asılı işlemde kapanış loading overlay (İptal); güvenli çıkış.

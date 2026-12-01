@@ -73,10 +73,10 @@
   function initDataCenter28J(){
     const tabs=$('.dc-tabs');if(!tabs||$('#tkUxJDcGroups'))return;
     const values=[
-      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness','httpApi']},
+      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness','httpApi','aktifAdmin']},
       {id:'import',text:'Veri Hazırla / Import',keys:['dataPrep']},
       {id:'gecmis',text:'Geçmiş ve Arşiv',keys:['snapshots','archive','actions']},
-      {id:'yonetim',text:'Yönetim / Rapor',keys:['users','reports']}
+      {id:'yonetim',text:'Yetki / Rapor',keys:['users','reports']}
     ];
     const row=el('div','tk-uxj-dc-groups');row.id='tkUxJDcGroups';row.setAttribute('role','group');row.setAttribute('aria-label','Veri Merkezi çalışma alanları');
     function showGroup(g,activate){

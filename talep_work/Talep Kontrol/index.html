@@ -1060,6 +1060,7 @@
           <button class="dc-tab active" data-dc-tab="health" type="button">Sistem Sağlığı</button>
           <button class="dc-tab" data-dc-tab="freshness" type="button">Kaynak Güncelliği</button>
           <button class="dc-tab" data-dc-tab="httpApi" type="button">HTTP API Kaynakları</button>
+          <button class="dc-tab dc-tab-admin" data-dc-tab="aktifAdmin" type="button" hidden>Aktif Paket</button>
           <button class="dc-tab" data-dc-tab="dataPrep" type="button">Veri Hazırla</button>
           <button class="dc-tab" data-dc-tab="snapshots" type="button">Snapshot Geçmişi</button>
           <button class="dc-tab" data-dc-tab="archive" type="button">Arşiv / Geçmiş Veri</button>
@@ -1084,6 +1085,40 @@
           <article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Veri Kalitesi Bulguları</h3><p class="muted">Satır bazlı mükerrerlik, referans/orphan ve alan/domain kontrolleri.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Seviye</th><th>Kaynak</th><th>Kod</th><th>Adet</th><th>Açıklama</th></tr></thead><tbody id="dcQualityBody"></tbody></table></div></article>
         </div>
         <div id="dcFreshnessPane" class="dc-pane"><article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Kaynak Güncelliği</h3><p class="muted">ZMM098 4 saat; ZMM048, MB51, MB52 ve keşif kaynakları 24 saat.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Kaynak</th><th>Son Güncelleme</th><th>Veri Yaşı</th><th>Güncellik Limiti</th><th>Durum</th><th>Zaman Referansı</th></tr></thead><tbody id="dcFreshnessBody"></tbody></table></div></article></div>
+        <div id="dcAktifAdminPane" class="dc-pane">
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head operations-head-actions">
+              <div>
+                <h3>Aktif paket (yönetici)</h3>
+                <p class="muted">Ağ Aktif manifest + Paketler listesi + yerel son_kurulum. Salt okuma; UNC yayın ve canlı swap yok. Ana menüde «Yönetim» yok.</p>
+              </div>
+              <div class="data-prep-actions">
+                <button id="dcAktifAdminRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
+                <button id="dcAktifAdminVerifyBtn" class="btn btn-primary" type="button">ZIP doğrula</button>
+                <button id="dcAktifAdminIndexBtn" class="btn btn-ghost" type="button">Yerel indeksi yenile</button>
+              </div>
+            </div>
+            <p id="dcAktifAdminStatus" class="muted" role="status">Yönetici paneli yükleniyor…</p>
+            <div class="dc-aktif-grid">
+              <div class="dc-aktif-card"><span>Yerel release</span><strong id="dcAktifLocalRelease">—</strong><small id="dcAktifLocalBuild">build —</small></div>
+              <div class="dc-aktif-card"><span>Ağ release</span><strong id="dcAktifRemoteRelease">—</strong><small id="dcAktifRemoteSha">sha —</small></div>
+              <div class="dc-aktif-card"><span>son_kurulum</span><strong id="dcAktifReceiptRelease">—</strong><small id="dcAktifReceiptWhen">—</small></div>
+              <div class="dc-aktif-card"><span>ZIP doğrulama</span><strong id="dcAktifVerifyState">—</strong><small id="dcAktifVerifyDetail">Henüz çalıştırılmadı</small></div>
+            </div>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Manifest</h3><p class="muted">update_share / Aktif\\manifest.json (okuma).</p></div></div>
+            <pre id="dcAktifManifestDetail" class="package-update-detail" aria-live="polite">—</pre>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Paketler\\talep-*</h3><p class="muted">UNC Aktif altındaki sürüm klasörleri.</p></div></div>
+            <div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Release</th><th>ZIP</th><th>Boyut</th><th>Manifest</th><th>Yol</th></tr></thead><tbody id="dcAktifPackagesBody"><tr><td colspan="5">—</td></tr></tbody></table></div>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Kopya talimatı</h3><p class="muted">Ağ yayını için adımlar; yazma bu panelden yapılmaz.</p></div></div>
+            <ol id="dcAktifCopySteps" class="dc-aktif-copy-steps"><li>Talimat yükleniyor…</li></ol>
+          </article>
+        </div>
         <div id="dcHttpApiPane" class="dc-pane">
           <article class="panel dashboard-card">
             <div class="dashboard-card-head operations-head-actions">
