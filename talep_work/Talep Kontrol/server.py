@@ -3341,14 +3341,109 @@ def _hydrate_rows_from_committed(reservation_no, history=None):
     return rows, cid, header
 
 
+def _mb51_row_transfer_scope(row):
+    """Return (source_uy, source_dy, target_uy, target_dy) for one MB51 transfer row.
+
+    Prefers explicit source_plant/source_dy + target_*; falls back to stock plant/dy
+    as sender when explicit source is missing. 311/312 may omit target plant (same UY).
+    Receiving-only mirrors without a usable route return None (not invented).
+    """
+    move = str(row.get('movement') or '').strip().upper()
+    if move not in mb51_reconciliation.MOVEMENTS:
+        return None
+    stock = (str(row.get('plant') or '').strip(), str(row.get('dy') or '').strip())
+    explicit_src = (str(row.get('source_plant') or '').strip(), str(row.get('source_dy') or '').strip())
+    receiver = (str(row.get('target_plant') or '').strip(), str(row.get('target_dy') or '').strip())
+    if move in ('311', '312') and not receiver[0] and stock[0]:
+        receiver = (stock[0], receiver[1])
+    sender = explicit_src if all(explicit_src) else stock
+    # Stock leg on the receiving depot with empty/incomplete target → not a sender scope.
+    if all(stock) and all(receiver) and stock == receiver and not all(explicit_src):
+        return None
+    if not all(sender) or not receiver[1]:
+        return None
+    tgt_uy = receiver[0] or (sender[0] if move in ('311', '312') else '')
+    if not tgt_uy:
+        return None
+    if sender == (tgt_uy, receiver[1]):
+        return None
+    return sender[0], sender[1], tgt_uy, receiver[1]
+
+
+def _enrich_workspace_rows_depot_desc(connection, rows):
+    """Fill sourceDYDesc/recvUYDesc from TANIMLAR depots when ÜY+DY known."""
+    if not rows:
+        return rows
+    cache = {}
+    for row in rows:
+        for uy_key, dy_key, desc_key in (
+            ('sourceUY', 'sourceDY', 'sourceDYDesc'),
+            ('recvUY', 'recvDY', 'recvUYDesc'),
+        ):
+            uy = str(row.get(uy_key) or '').strip()
+            dy = str(row.get(dy_key) or '').strip()
+            if not uy or not dy or row.get(desc_key):
+                continue
+            key = (uy, dy)
+            if key not in cache:
+                try:
+                    drow = connection.execute(
+                        'SELECT dy_desc FROM depots WHERE uy=? AND dy=? LIMIT 1', key).fetchone()
+                    cache[key] = str((drow['dy_desc'] if drow else '') or '').strip()
+                except Exception:
+                    cache[key] = ''
+            if cache[key]:
+                row[desc_key] = cache[key]
+    return rows
+
+
+def _apply_committed_header_scope(rows, header, *, prefer_header=False):
+    """Fill Talep Edilen/Eden legs from COMMITTED Kaynak/Hedef.
+
+    prefer_header=True overwrites incomplete/partial MB51 guesses when header is complete.
+    """
+    if not header or not rows:
+        return rows
+    src_uy = str(header.get('KaynakUY') or '').strip()
+    src_dy = str(header.get('KaynakDepo') or '').strip()
+    tgt_uy = str(header.get('HedefUY') or '').strip()
+    tgt_dy = str(header.get('HedefDepo') or '').strip()
+    header_complete = bool(src_uy and src_dy and tgt_uy and tgt_dy)
+    for row in rows:
+        incomplete = not (row.get('sourceUY') and row.get('sourceDY') and row.get('recvUY') and row.get('recvDY'))
+        use_header = (prefer_header and header_complete) or incomplete
+        if not use_header:
+            continue
+        overwrite = prefer_header and header_complete
+        if overwrite or not row.get('sourceUY'):
+            if src_uy:
+                row['sourceUY'] = src_uy
+        if overwrite or not row.get('sourceDY'):
+            if src_dy:
+                row['sourceDY'] = src_dy
+        if overwrite or not row.get('recvUY'):
+            if tgt_uy:
+                row['recvUY'] = tgt_uy
+        if overwrite or not row.get('recvDY'):
+            if tgt_dy:
+                row['recvDY'] = tgt_dy
+        if not row.get('sourceDYDesc') and header.get('KaynakDepoTanimi'):
+            row['sourceDYDesc'] = str(header.get('KaynakDepoTanimi') or '').strip()
+        if not row.get('recvUYDesc') and header.get('HedefDepoTanimi'):
+            row['recvUYDesc'] = str(header.get('HedefDepoTanimi') or '').strip()
+    return rows
+
+
 def _hydrate_rows_from_mb51(connection, reservation_no):
     """Build workspace rows from MB51 when ZMM048 (and optionally COMMITTED) is gone.
 
     Qty baseline = net realized transfer qty per material (absolute when net>0).
     Scope prefers the most common source/target pair among transfer movements.
+    Fills Talep Edilen (source) / Talep Eden (recv) for decision cards.
     """
     raw = [dict(r) for r in connection.execute(
-        'SELECT material_code,material_desc,uom,plant,dy,target_plant,target_dy,movement,qty,reservation '
+        'SELECT material_code,material_desc,uom,plant,dy,target_plant,target_dy,'
+        'source_plant,source_dy,movement,qty,reservation,route_layout '
         'FROM mb51 WHERE reservation=? AND TRIM(COALESCE(material_code,\'\'))<>\'\' '
         'ORDER BY posting_date DESC,id DESC', (reservation_no,)).fetchall()]
     if not raw:
@@ -3374,13 +3469,9 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
         if sign is None:
             continue
         bucket['net'] += sign * abs(qty)
-        src_uy = str(r.get('plant') or '').strip()
-        src_dy = str(r.get('dy') or '').strip()
-        tgt_uy = str(r.get('target_plant') or '').strip()
-        tgt_dy = str(r.get('target_dy') or '').strip()
-        if src_uy and src_dy and tgt_dy and (src_uy, src_dy) != (tgt_uy or src_uy, tgt_dy):
-            key = (src_uy, src_dy, tgt_uy or src_uy, tgt_dy)
-            bucket['scopes'][key] = bucket['scopes'].get(key, 0) + abs(qty)
+        scope = _mb51_row_transfer_scope(r)
+        if scope:
+            bucket['scopes'][scope] = bucket['scopes'].get(scope, 0) + abs(qty)
         if not bucket['uom'] and r.get('uom'):
             bucket['uom'] = str(r.get('uom') or '').strip()
         if not bucket['materialDesc'] and r.get('material_desc'):
@@ -3398,24 +3489,34 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
             scope = max(b['scopes'].items(), key=lambda kv: kv[1])[0]
             source_uy, source_dy, target_uy, target_dy = scope
         else:
-            # Fallback: first non-empty plant/dy as both legs unknown — operator must verify.
-            sample = next((r for r in raw if str(r.get('material_code') or '').strip() == mat), {})
-            source_uy = str(sample.get('plant') or '').strip()
-            source_dy = str(sample.get('dy') or '').strip()
-            target_uy = str(sample.get('target_plant') or source_uy).strip()
-            target_dy = str(sample.get('target_dy') or '').strip()
+            # Fallback: first resolvable transfer scope among material rows.
+            source_uy = source_dy = target_uy = target_dy = ''
+            for sample in raw:
+                if str(sample.get('material_code') or '').strip() != mat:
+                    continue
+                resolved = _mb51_row_transfer_scope(sample)
+                if resolved:
+                    source_uy, source_dy, target_uy, target_dy = resolved
+                    break
+            if not (source_uy and source_dy):
+                sample = next((r for r in raw if str(r.get('material_code') or '').strip() == mat), {})
+                source_uy = str(sample.get('source_plant') or sample.get('plant') or '').strip()
+                source_dy = str(sample.get('source_dy') or sample.get('dy') or '').strip()
+                target_uy = str(sample.get('target_plant') or '').strip()
+                target_dy = str(sample.get('target_dy') or '').strip()
         rows.append(_workspace_row_from_parts(
             reservation_no, mat, b['materialDesc'], qty, b['uom'],
             source_uy, source_dy, target_uy, target_dy,
             item_no=str(i), row_no=i, status='MB51_KAYNAK', delivered_qty=qty))
-    return rows
+    return _enrich_workspace_rows_depot_desc(connection, rows)
 
 
 def hydrate_final_record_reservation(reservation_no):
     """Open a reservation for kesin kayıt without requiring live ZMM048.
 
     Priority: ZMM048 → latest COMMITTED materials → MB51 net movements.
-    Does not write SAP; only prepares decision-workspace rows.
+    Depot cards (Talep Edilen/Eden) come from those rows' source*/recv* fields,
+    then TANIMLAR descriptions. Does not write SAP.
     """
     res = str(reservation_no or '').strip()
     if not res:
@@ -3427,7 +3528,7 @@ def hydrate_final_record_reservation(reservation_no):
         zmm_present = bool(zmm_rows)
         if zmm_rows:
             source = 'ZMM048'
-            rows = zmm_rows
+            rows = _enrich_workspace_rows_depot_desc(c, zmm_rows)
             control_id = None
             header = None
         else:
@@ -3436,31 +3537,35 @@ def hydrate_final_record_reservation(reservation_no):
             if rows:
                 source = 'COMMITTED'
                 notes.append(f'Önceki kontrol paketi kullanıldı: {control_id}.')
+                rows = _apply_committed_header_scope(rows, header, prefer_header=True)
+                rows = _enrich_workspace_rows_depot_desc(c, rows)
             else:
                 rows = _hydrate_rows_from_mb51(c, res)
                 source = 'MB51'
                 control_id = None
                 header = None
                 if rows:
-                    notes.append('Malzeme satırları MB51 fiili hareketlerinden üretildi; miktarları kontrol edin.')
+                    notes.append('Malzeme satırları MB51 fiili hareketlerinden üretildi; miktarları ve depo kartlarını kontrol edin.')
         if not rows:
             raise ValueError(
                 'Rezervasyon ZMM048, COMMITTED veya MB51 içinde bulunamadı. '
                 'Yerel indeks usable değilse Verileri Yenile / indeks hazırlığını bekleyin.')
-        # Enrich missing depot legs from COMMITTED header when MB51 scope incomplete.
+        # MB51 path: COMMITTED header fills/overrides incomplete depot legs for the cards.
         if source == 'MB51' and history.get('controlled'):
             _, cid2, header2 = _hydrate_rows_from_committed(res, history)
             if header2:
-                for row in rows:
-                    if not row.get('sourceUY'):
-                        row['sourceUY'] = str(header2.get('KaynakUY') or '')
-                    if not row.get('sourceDY'):
-                        row['sourceDY'] = str(header2.get('KaynakDepo') or '')
-                    if not row.get('recvUY'):
-                        row['recvUY'] = str(header2.get('HedefUY') or '')
-                    if not row.get('recvDY'):
-                        row['recvDY'] = str(header2.get('HedefDepo') or '')
+                # Prior COMMITTED Kaynak/Hedef is authoritative for Talep Edilen/Eden cards.
+                rows = _apply_committed_header_scope(rows, header2, prefer_header=True)
+                rows = _enrich_workspace_rows_depot_desc(c, rows)
                 control_id = control_id or cid2
+                header = header or header2
+                notes.append('Depo kartları COMMITTED Kaynak/Hedef ile tamamlandı.')
+        missing_target = [r for r in rows if not (r.get('recvUY') and r.get('recvDY'))]
+        missing_source = [r for r in rows if not (r.get('sourceUY') and r.get('sourceDY'))]
+        if missing_target or missing_source:
+            notes.append(
+                'Talep Edilen/Eden depo alanları eksik; MB51 rota veya COMMITTED başlığını doğrulayın. '
+                'Gerekirse manuel modda depoları seçin.')
     work_type = ''
     if header:
         work_type = str(header.get('IsTuru') or '')
