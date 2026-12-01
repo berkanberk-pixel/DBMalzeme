@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-0e8fec882ba8692c",
-  "package": "Paketler/talep-0e8fec882ba8692c/TalepKontrol.zip",
-  "sha256": "263d877402e57c91075343048f5c1e551b4f582781909895ba101cce66b2d544",
-  "size_bytes": 56806084,
-  "published_utc": "2026-12-01T10:34:33.424483+00:00",
-  "notes": "v1.0.4-talep-eden-mb51-receiver: STOCK_LEDGER Talep Eden hydrate (25909484)"
+  "release_id": "talep-e0c1cb6260acfb94",
+  "package": "Paketler/talep-e0c1cb6260acfb94/TalepKontrol.zip",
+  "sha256": "8000b7cd316b683ea94b33ec0d1aaa3c0f33edc657d1f7abc39a21fbff76a9d3",
+  "size_bytes": 56806733,
+  "published_utc": "2026-12-01T10:41:11.233344+00:00",
+  "notes": "v1.0.4-tuketim-birim: Aylık Tüketim MB51 UOM → MB52/TANIMLAR"
 }

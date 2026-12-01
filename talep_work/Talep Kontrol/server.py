@@ -4643,20 +4643,63 @@ def tesis_control_history_detail(control_id, reservation_no, material_code):
        'reservationConfirmation':'KESINLESME_DOGRULANMADI','explanation':'ZMM048 kaydı ve uygulama kontrolü tek başına kesin rezervasyon kanıtı değildir.'}
 
 # FIX26D: bundled material master is a read-only fallback, never an editable source.
-_WORK_MATERIAL_MASTER_CACHE={'mtime':None,'rows':{}}
-def _work_material_master():
+_WORK_MATERIAL_MASTER_CACHE={'mtime':None,'rows':{},'uoms':{}}
+def _work_material_master_tables():
+    """Return (desc_by_code, uom_by_code) from bundled/external SITE_MALZEMELER.csv."""
     path=BUNDLED_ROOT/'SITE_MALZEMELER.csv'
     try:stamp=path.stat().st_mtime_ns
-    except OSError:return {}
-    if _WORK_MATERIAL_MASTER_CACHE['mtime']==stamp:return _WORK_MATERIAL_MASTER_CACHE['rows']
-    rows={}
+    except OSError:return {},{}
+    if _WORK_MATERIAL_MASTER_CACHE['mtime']==stamp:
+        return _WORK_MATERIAL_MASTER_CACHE['rows'],_WORK_MATERIAL_MASTER_CACHE['uoms']
+    rows={};uoms={}
     with path.open('r',encoding='utf-8-sig',newline='') as f:
         for row in csv.DictReader(f,delimiter=';'):
-            code=str(row.get('Malzeme_Kodu') or '').strip()
-            desc=str(row.get('Malzeme_Tanimi') or '').strip()
+            code=str(row.get('Malzeme_Kodu') or row.get('Malzeme Kodu') or row.get('Malzeme') or '').strip()
+            desc=str(row.get('Malzeme_Tanimi') or row.get('Malzeme Tanımı') or row.get('Malzeme kısa metni') or '').strip()
+            uom=str(row.get('Birim') or row.get('Ölçü') or row.get('Temel ölçü birimi') or row.get('Giriş ölçü birimi') or '').strip()
             if code and desc:rows[code]=desc
-    _WORK_MATERIAL_MASTER_CACHE.update(mtime=stamp,rows=rows)
-    return rows
+            if code and uom:uoms[code]=mb51_reconciliation.unit(uom) or uom
+    _WORK_MATERIAL_MASTER_CACHE.update(mtime=stamp,rows=rows,uoms=uoms)
+    return rows,uoms
+
+def _work_material_master():
+    return _work_material_master_tables()[0]
+
+def _work_material_uoms():
+    return _work_material_master_tables()[1]
+
+def _resolve_consumption_unit(connection, material_code, raw_uom='', *, cache=None):
+    """MB51 UOM first; empty/MASTER_BASE → MB52 / SITE_MALZEMELER / keşif."""
+    unit=str(raw_uom or '').strip()
+    if unit and unit!='Birim Belirsiz':
+        return mb51_reconciliation.unit(unit) or unit
+    code=str(material_code or '').strip()
+    if not code:
+        return 'Birim Belirsiz'
+    if cache is not None and code in cache:
+        return cache[code]
+    resolved=''
+    try:
+        found=connection.execute(
+            "SELECT uom FROM mb52 WHERE material_code=? AND TRIM(COALESCE(uom,''))<>'' "
+            "ORDER BY id DESC LIMIT 1",(code,)).fetchone()
+        if found:resolved=str(found['uom'] or '').strip()
+    except Exception:
+        resolved=''
+    if not resolved:
+        resolved=str(_work_material_uoms().get(code) or '').strip()
+    if not resolved:
+        try:
+            found=connection.execute(
+                "SELECT uom FROM kesif WHERE material_code=? AND TRIM(COALESCE(uom,''))<>'' "
+                "LIMIT 1",(code,)).fetchone()
+            if found:resolved=str(found['uom'] or '').strip()
+        except Exception:
+            resolved=''
+    resolved=(mb51_reconciliation.unit(resolved) if resolved else '') or resolved or 'Birim Belirsiz'
+    if cache is not None:
+        cache[code]=resolved
+    return resolved
 
 # FIX28R: Reservation-first view. One row per reservation, lazy material detail.
 # No quantities are calculated here: units and movement directions stay in children.
@@ -4962,29 +5005,37 @@ def worktype_monthly_consumption(code,year,plant='',depot='',query=''):
     where=' AND '.join(conditions)
     # Each unit remains separate. 221 and Z22 are positive, 222 reverses.
     # These movement rules match the existing FIX28N consumption reporting.
+    # Keep raw mb51.uom in the group key; resolve empty/MASTER_BASE units after fetch
+    # so AD/M/KG do not collapse under a single «Birim Belirsiz» month total.
     sql=f'''SELECT substr(m.posting_date,1,7) month,
       m.material_code materialCode,MAX(NULLIF(TRIM(m.material_desc),'')) materialDesc,
-      COALESCE(NULLIF(TRIM(m.uom),''),'Birim Belirsiz') unit,
+      TRIM(COALESCE(m.uom,'')) rawUnit,
       ROUND(SUM(CASE WHEN m.movement='222' THEN -ABS(m.qty)
                      ELSE ABS(m.qty) END),3) qty,
       COUNT(*) events
       FROM mb51 m WHERE {where}
-      GROUP BY substr(m.posting_date,1,7),m.material_code,COALESCE(NULLIF(TRIM(m.uom),''),'Birim Belirsiz')
-      ORDER BY month,materialCode,unit'''
+      GROUP BY substr(m.posting_date,1,7),m.material_code,TRIM(COALESCE(m.uom,''))
+      ORDER BY month,materialCode,rawUnit'''
     with indexed_engine.connect(_active_index_db()) as c:
         rows=[dict(x) for x in c.execute(sql,args).fetchall()]
+        uom_cache={}
+        material_master=_work_material_master()
+        for row in rows:
+            row['unit']=_resolve_consumption_unit(
+                c, row.get('materialCode'), row.get('rawUnit') or '', cache=uom_cache)
+            if not row.get('materialDesc'):
+                row['materialDesc']=material_master.get(str(row.get('materialCode') or ''),'')
+            row.pop('rawUnit',None)
     # No apparent total across units; negative net totals are retained.
     monthly={f'{year}-{i:02d}':{'units':{},'materialCount':0,'events':0} for i in range(1,13)}
-    material_master=_work_material_master()
     for row in rows:
         code_key=str(row['month'])
         if code_key not in monthly:continue
-        if not row.get('materialDesc'): row['materialDesc']=material_master.get(str(row.get('materialCode') or ''),'')
         rec=monthly[code_key];unit=str(row['unit'] or 'Birim Belirsiz')
         rec['units'][unit]=round(rec['units'].get(unit,0)+float(row['qty'] or 0),3)
         rec['materialCount']+=1;rec['events']+=int(row['events'] or 0)
     return {'workCode':code,'year':year,'plant':plant,'depot':depot,'months':monthly,'rows':rows,
-            'note':'MB51 kayıt tarihine göre 221/Z22 pozitif ve 222 ters net miktardır; farklı birimler toplanmaz. Kaynak/veri güncelliği ayrıca doğrulanmalıdır.'}
+            'note':'MB51 kayıt tarihine göre 221/Z22 pozitif ve 222 ters net miktardır; boş MB51 birimi MB52/TANIMLAR/keşiften tamamlanır, farklı birimler toplanmaz. Kaynak/veri güncelliği ayrıca doğrulanmalıdır.'}
 
 PROJECT_STATUS_PATH = APP_DIR/'data_v2'/'07_AUDIT'/'tesis_project_status.json'
 PROJECT_STATUS_VALUES = ('AKTIF','TAMAMLANDI','IPTAL','REVIZE')

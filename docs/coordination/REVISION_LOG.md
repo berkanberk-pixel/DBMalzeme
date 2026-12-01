@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## CON-001 — 2026-12-01 — Aylık Tüketim «Birim Belirsiz» (MB51 UOM)
+
+- Halit: Operasyon Aylık Tüketim (2026) tüm aylarda miktar + «Birim Belirsiz».
+- Kök neden: MB51’de ölçü sütunu yoksa indeks `uom=''` / `uom_layout=MASTER_BASE_REQUIRED`; tüketim raporu boş birimi etiketleyip tüm malzemeleri tek «Birim Belirsiz» kovasında topluyordu.
+- Düzeltme: `_resolve_consumption_unit` — MB51 birimi → MB52 → SITE_MALZEMELER → keşif; alias’a «Ölçü Birimi» eklendi.
+- Aktif: `talep-e0c1cb6260acfb94` (sha256 `8000b7cd316b683ea94b33ec0d1aaa3c0f33edc657d1f7abc39a21fbff76a9d3`).
+- Test: `tests.test_monthly_consumption_uom` 3 OK.
+
 ## HYD-002 — 2026-12-01 — STOCK_LEDGER MB51: Talep Eden hâlâ «-» (25909484)
 
 - Halit ekranı: toast «Kesin kayıt … kaynak MB51 (ZMM048 yok)»; Talep Edilen 6520/Y200 dolu; Talep Eden tamamen «-».

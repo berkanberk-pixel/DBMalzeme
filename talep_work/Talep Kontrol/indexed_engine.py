@@ -26,7 +26,7 @@ ALIASES={
  'material':['Malzeme','Malzeme Kodu'],
  'material_desc':['Malzeme kısa metni','Malzeme Tanımı','Malzeme_Tanimi','Malzeme Açıklaması'],
  'qty':['Miktar','Rezervasyon Miktari','Rezervasyon Miktarı','Talep Miktarı'],
- 'uom':['Giriş ölçü birimi','Temel ölçü birimi','Birim','Ölçü'],
+ 'uom':['Giriş ölçü birimi','Temel ölçü birimi','Birim','Ölçü','Ölçü Birimi','Ölçü birimi','BUn','MEINS','Ölçü Birim'],
  'plant':['Üretim yeri','UY'],
  'storage':['Depo yeri','DY','Depo Kodu','Depo_Yeri','Depo_yeri'],
  'storage_desc':['Depo yeri tanımı','Depo Yeri Tanımı','Depo_Yeri_Tanimi','Depo Tanımı','Depo Tanimi'],
