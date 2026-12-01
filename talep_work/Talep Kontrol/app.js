@@ -237,6 +237,126 @@ function startPackageUpdateWatch(){
   packageUpdateWatchTimer=setInterval(()=>checkPackageUpdateStatus({mark:true,quiet:true}),10*60*1000);
 }
 
+/* Dilim A2 — kapanış uyarısı + in-flight overlay (FormClosing ↔ WebView). */
+const appCloseState={promptOpen:false,waiting:false,waitTimer:null,waitStarted:0,forceVisible:false};
+function listAppCloseBusyOps(){
+  const items=[];
+  if(packageUpdateState.applying)items.push('Paket güncellemesi uygulanıyor');
+  if(state.ui.recordSaving)items.push('Kesin kayıt (CSV) yazılıyor');
+  if(sourceLoadInFlight)items.push('Kaynak yükleme / senkron');
+  if(sourceForceSyncInFlight)items.push('Ağ kaynak taraması (forceScan)');
+  if(diagAbortCtl)items.push('Tanı / uzun süren kaynak isteği');
+  try{
+    if(typeof diagTasks!=='undefined'&&diagTasks&&[...diagTasks.values()].some(t=>t.status==='running'))
+      items.push('Tanı görevleri çalışıyor');
+  }catch(_){}
+  if(state.meta.dataEngine?.building)items.push('İndeks / Parquet rebuild');
+  if(typeof dashboardLoading!=='undefined'&&dashboardLoading)items.push('Dashboard yükleniyor');
+  return items;
+}
+function postAppCloseHost(type){
+  try{
+    const host=window.chrome&&window.chrome.webview;
+    if(host&&typeof host.postMessage==='function')host.postMessage({type});
+  }catch(_){}
+}
+function hideAppCloseConfirm(){
+  const modal=$('#appCloseConfirmModal');
+  if(modal){modal.hidden=true;modal.setAttribute('aria-hidden','true')}
+  appCloseState.promptOpen=false;
+}
+function hideAppCloseOverlay(){
+  if(appCloseState.waitTimer){clearInterval(appCloseState.waitTimer);appCloseState.waitTimer=null}
+  const overlay=$('#appCloseOverlay');
+  if(overlay){overlay.hidden=true;overlay.setAttribute('aria-busy','false')}
+  const force=$('#appCloseForce');if(force)force.hidden=true;
+  appCloseState.waiting=false;
+  appCloseState.forceVisible=false;
+}
+function cancelAppCloseFlow(){
+  hideAppCloseConfirm();
+  hideAppCloseOverlay();
+  postAppCloseHost('talep-close-cancel');
+}
+function allowAppCloseNow(){
+  hideAppCloseConfirm();
+  hideAppCloseOverlay();
+  signalClientClose();
+  postAppCloseHost('talep-close-allow');
+}
+function refreshAppCloseBusyUi(){
+  const items=listAppCloseBusyOps();
+  const list=$('#appCloseBusyList');
+  const detail=$('#appCloseOverlayDetail');
+  if(list)list.innerHTML=items.length?items.map(x=>`<li>${esc(x)}</li>`).join(''):'<li>Bekleyen kritik işlem kalmadı…</li>';
+  if(detail){
+    detail.textContent=items.length
+      ?'Devam eden işlemler güvenli çıkış için bekleniyor…'
+      :'İşlemler bitti; uygulama kapanıyor…';
+  }
+  return items;
+}
+function beginAppCloseWait(){
+  hideAppCloseConfirm();
+  appCloseState.waiting=true;
+  appCloseState.waitStarted=Date.now();
+  appCloseState.forceVisible=false;
+  const overlay=$('#appCloseOverlay');
+  if(overlay){overlay.hidden=false;overlay.setAttribute('aria-busy','true')}
+  const force=$('#appCloseForce');if(force)force.hidden=true;
+  refreshAppCloseBusyUi();
+  if(appCloseState.waitTimer)clearInterval(appCloseState.waitTimer);
+  appCloseState.waitTimer=setInterval(()=>{
+    if(!appCloseState.waiting)return;
+    const items=refreshAppCloseBusyUi();
+    if(!items.length){
+      allowAppCloseNow();
+      return;
+    }
+    // Asılı işlem: ~20 sn sonra «Yine de kapat» (iptal her zaman var).
+    if(!appCloseState.forceVisible && Date.now()-appCloseState.waitStarted>=20000){
+      appCloseState.forceVisible=true;
+      const forceBtn=$('#appCloseForce');
+      if(forceBtn)forceBtn.hidden=false;
+    }
+  },400);
+}
+function confirmAppCloseProceed(){
+  const busy=listAppCloseBusyOps();
+  if(busy.length)beginAppCloseWait();
+  else allowAppCloseNow();
+}
+function openAppCloseConfirm(){
+  if(packageUpdateState.applying){
+    // Güncelle & yeniden başlat zaten kapanışı planladı; ikinci uyarı yok.
+    allowAppCloseNow();
+    return;
+  }
+  if(appCloseState.waiting||appCloseState.promptOpen)return;
+  appCloseState.promptOpen=true;
+  const busy=listAppCloseBusyOps();
+  const detail=$('#appCloseConfirmDetail');
+  if(detail){
+    detail.textContent=busy.length
+      ?('Devam eden işlem var: '+busy.join(', ')+'. Kapat derseniz işlemler bitene kadar beklenecek.')
+      :'Kaydedilmemiş kesin kayıt varsa önce tamamlayın. Devam eden kritik işlem yok.';
+  }
+  const modal=$('#appCloseConfirmModal');
+  if(modal){modal.hidden=false;modal.setAttribute('aria-hidden','false')}
+}
+function wireAppCloseGuard(){
+  $('#appCloseCancel')?.addEventListener('click',cancelAppCloseFlow);
+  $('#appCloseConfirm')?.addEventListener('click',confirmAppCloseProceed);
+  $('#appCloseWaitCancel')?.addEventListener('click',cancelAppCloseFlow);
+  $('#appCloseForce')?.addEventListener('click',allowAppCloseNow);
+  $('#appCloseConfirmModal')?.addEventListener('click',e=>{if(e.target===e.currentTarget)cancelAppCloseFlow()});
+  window.addEventListener('talep-close-request',()=>openAppCloseConfirm());
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    if(appCloseState.waiting||appCloseState.promptOpen){e.preventDefault();cancelAppCloseFlow()}
+  });
+}
+
 let tkFormLastValidated=null;
 async function tkPreviewFormExcel(){
   tkFormLastValidated=null;if($('#tkFormStageBtn'))$('#tkFormStageBtn').disabled=true;
@@ -4462,6 +4582,7 @@ window.addEventListener('pageshow',()=>{closeSignalSent=false;sendHeartbeat()});
     toast(msg,'warn',7000);
     scheduleBackgroundSourceSync();
   }finally{
+    try{wireAppCloseGuard()}catch(err){console.warn('app close guard',err)}
     try{startPackageUpdateWatch()}catch(err){console.warn('package update watch',err)}
   }
 })();

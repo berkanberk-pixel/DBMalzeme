@@ -1282,6 +1282,16 @@ body.ui-reference-20260928 .app-menu-button{display:none !important}
 .package-update-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .toast-card.package-update-actionable{cursor:pointer}
 .toast-card.package-update-actionable:hover{box-shadow:0 22px 50px rgba(19,40,76,.22)}
+.app-close-backdrop{z-index:2800}
+.app-close-card{max-width:min(460px,94vw)}
+.app-close-detail{margin:0;color:#334e73;line-height:1.45}
+.app-close-overlay{position:fixed;inset:0;z-index:2900;display:grid;place-items:center;background:rgba(9,21,39,.42);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.app-close-loading-card{width:min(440px,92vw);padding:28px 26px 22px;border-radius:18px;background:rgba(255,255,255,.97);border:1px solid #dbe6f5;box-shadow:0 24px 60px rgba(19,40,76,.28);display:grid;gap:10px;justify-items:center;text-align:center}
+.app-close-loading-card strong{font-size:16px;color:#17356b}
+.app-close-loading-card > span{font-size:13px;color:#556987;line-height:1.45}
+.app-close-busy-list{list-style:none;margin:4px 0 0;padding:0;width:100%;text-align:left;max-height:140px;overflow:auto}
+.app-close-busy-list li{padding:6px 10px;margin:0 0 4px;border-radius:8px;background:#f4f7fb;border:1px solid #e3ecf7;font-size:12px;color:#24385a}
+.app-close-overlay-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}
 .toast-stack{position:fixed;right:22px;bottom:20px;z-index:1200;display:flex;flex-direction:column;gap:10px;align-items:flex-end;max-width:min(420px,calc(100vw - 24px))}
 .toast-card{position:relative;display:grid;grid-template-columns:38px 1fr 18px;gap:12px;align-items:start;min-width:320px;max-width:min(420px,calc(100vw - 24px));padding:14px 16px 16px;border-radius:16px;border:1px solid #dbe6f5;background:rgba(255,255,255,.96);box-shadow:0 18px 45px rgba(19,40,76,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);opacity:0;transform:translateY(20px) scale(.98);transition:transform .25s ease,opacity .25s ease,box-shadow .25s ease;overflow:hidden}
 .toast-card.show{opacity:1;transform:translateY(0) scale(1)}

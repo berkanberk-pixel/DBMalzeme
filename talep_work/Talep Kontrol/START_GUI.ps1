@@ -118,6 +118,8 @@ $script:statusCount = 0
 $script:navigationReady = $false
 $script:bootPageReady = $false
 $script:uiSwapDone = $false
+$script:allowClose = $false
+$script:closePromptPending = $false
 
 function New-Label([string]$txt,[int]$size,[System.Drawing.Color]$color) {
     $label=New-Object System.Windows.Forms.Label
@@ -816,10 +818,20 @@ Start-Process -FilePath (Join-Path `$PSHOME 'powershell.exe') -ArgumentList @('-
                                     $psExe = Join-Path $PSHOME 'powershell.exe'
                                     Start-Process -FilePath $psExe -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+$helper+'"')) -WorkingDirectory $workDir -WindowStyle Hidden | Out-Null
                                     try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | package-apply helper started') -Encoding UTF8 } catch {}
+                                    $script:allowClose = $true
+                                    $script:closePromptPending = $false
                                     $window.BeginInvoke([Action]{ $window.Close() }) | Out-Null
                                 } catch {
                                     try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | package-apply failed: '+$_.Exception.Message) -Encoding UTF8 } catch {}
                                 }
+                            } elseif($data.type -eq 'talep-close-allow') {
+                                # Dilim A2: sayfa kapanışı onayladı (veya in-flight bitti).
+                                $script:allowClose = $true
+                                $script:closePromptPending = $false
+                                $window.BeginInvoke([Action]{ $window.Close() }) | Out-Null
+                            } elseif($data.type -eq 'talep-close-cancel') {
+                                $script:closePromptPending = $false
+                                try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | close cancelled by UI') -Encoding UTF8 } catch {}
                             }
                         }catch{
                             try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | UI message: '+$_.Exception.Message) -Encoding UTF8 } catch {}
@@ -856,7 +868,51 @@ Start-Process -FilePath (Join-Path `$PSHOME 'powershell.exe') -ArgumentList @('-
             $script:started=[DateTime]::UtcNow;$timer.Start()
         }catch{Show-Error ('Başlatma bileşeni çalıştırılamadı: '+$_.Exception.Message)}
     })
-    $window.Add_FormClosing({Stop-LocalService})
+    $window.Add_FormClosing({
+        param($sender,$e)
+        if($script:allowClose -or $script:closed){
+            Stop-LocalService
+            return
+        }
+        # Dilim A2: uyarı / in-flight overlay WebView'de; host kapanmayı iptal eder.
+        $e.Cancel = $true
+        if($script:closePromptPending){
+            # İkinci kapat denemesi: UI asılı kaldıysa zorla çıkış.
+            $force=[System.Windows.Forms.MessageBox]::Show(
+                'Kapanış onayı bekleniyor veya sayfa yanıt vermiyor. Yine de kapatılsın mı?',
+                'Talep Kontrol',
+                [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                [System.Windows.Forms.MessageBoxIcon]::Warning,
+                [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+            if($force -eq [System.Windows.Forms.DialogResult]::Yes){
+                $script:allowClose = $true
+                $script:closePromptPending = $false
+                $window.BeginInvoke([Action]{ $window.Close() }) | Out-Null
+            }
+            return
+        }
+        $script:closePromptPending = $true
+        try {
+            if($script:web -and $script:web.CoreWebView2){
+                [void]$script:web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('talep-close-request'));")
+            } else {
+                $ans=[System.Windows.Forms.MessageBox]::Show(
+                    'Talep Kontrol kapatılacak. Devam edilsin mi?',
+                    'Talep Kontrol',
+                    [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                    [System.Windows.Forms.MessageBoxIcon]::Question,
+                    [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+                if($ans -eq [System.Windows.Forms.DialogResult]::Yes){
+                    $script:allowClose = $true
+                    $window.BeginInvoke([Action]{ $window.Close() }) | Out-Null
+                }
+                $script:closePromptPending = $false
+            }
+        } catch {
+            $script:closePromptPending = $false
+            try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | close prompt failed: '+$_.Exception.Message) -Encoding UTF8 } catch {}
+        }
+    })
     $window.Add_FormClosed({
         $updateTimer.Stop()
         $updateTimer.Dispose()
