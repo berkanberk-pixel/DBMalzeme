@@ -122,6 +122,10 @@ class FinalRecordHydrateTests(unittest.TestCase):
         py = (ROOT / 'server.py').read_text(encoding='utf-8')
         self.assertIn('def hydrate_final_record_reservation', py)
         self.assertIn('def final_record_candidates', py)
+        menu = (ROOT / 'operations-experience.js').read_text(encoding='utf-8')
+        self.assertIn("['Kesin Kayıt','finalRecord']", menu)
+        ux = (ROOT / 'ux28j.js').read_text(encoding='utf-8')
+        self.assertIn("'finalRecord'", ux)
 
 
 if __name__ == '__main__':

@@ -1059,6 +1059,7 @@
         <div class="dc-tabs" role="tablist">
           <button class="dc-tab active" data-dc-tab="health" type="button">Sistem Sağlığı</button>
           <button class="dc-tab" data-dc-tab="freshness" type="button">Kaynak Güncelliği</button>
+          <button class="dc-tab" data-dc-tab="httpApi" type="button">HTTP API Kaynakları</button>
           <button class="dc-tab" data-dc-tab="dataPrep" type="button">Veri Hazırla</button>
           <button class="dc-tab" data-dc-tab="snapshots" type="button">Snapshot Geçmişi</button>
           <button class="dc-tab" data-dc-tab="archive" type="button">Arşiv / Geçmiş Veri</button>
@@ -1083,6 +1084,60 @@
           <article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Veri Kalitesi Bulguları</h3><p class="muted">Satır bazlı mükerrerlik, referans/orphan ve alan/domain kontrolleri.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Seviye</th><th>Kaynak</th><th>Kod</th><th>Adet</th><th>Açıklama</th></tr></thead><tbody id="dcQualityBody"></tbody></table></div></article>
         </div>
         <div id="dcFreshnessPane" class="dc-pane"><article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Kaynak Güncelliği</h3><p class="muted">ZMM098 4 saat; ZMM048, MB51, MB52 ve keşif kaynakları 24 saat.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Kaynak</th><th>Son Güncelleme</th><th>Veri Yaşı</th><th>Güncellik Limiti</th><th>Durum</th><th>Zaman Referansı</th></tr></thead><tbody id="dcFreshnessBody"></tbody></table></div></article></div>
+        <div id="dcHttpApiPane" class="dc-pane">
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head operations-head-actions">
+              <div>
+                <h3>Harici HTTP API Kaynakları</h3>
+                <p class="muted">Uzak API’den istemci çeker → yerel inbox CSV → mevcut ACTIVE / 0-Database hattı. Ayrı uygulama sunucusu yok; ortak yazılabilir SQLite yok.</p>
+              </div>
+              <div class="data-prep-actions">
+                <button id="dcHttpApiRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
+                <button id="dcHttpApiSyncBtn" class="btn btn-primary" type="button">Şimdi Senkronize Et</button>
+              </div>
+            </div>
+            <div class="user-resp-form" style="margin-top:12px">
+              <label><span>HTTP API açık</span>
+                <select id="dcHttpApiEnabled"><option value="false">Kapalı</option><option value="true">Açık</option></select>
+              </label>
+              <label><span>Yenilemede otomatik sync</span>
+                <select id="dcHttpApiOnRefresh"><option value="true">Evet</option><option value="false">Hayır</option></select>
+              </label>
+              <label><span>Zaman aşımı (sn)</span>
+                <input id="dcHttpApiTimeout" type="number" min="5" max="300" step="1" value="30">
+              </label>
+              <button id="dcHttpApiSaveBtn" class="btn btn-primary" type="button">Ayarları Kaydet</button>
+            </div>
+            <p id="dcHttpApiStatus" class="muted" role="status">Durum yükleniyor…</p>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Tanımlı API Kaynakları</h3><p class="muted">logical + URL zorunlu. format: json veya csv. field_map / headers isteğe bağlı JSON.</p></div></div>
+            <div class="user-resp-form">
+              <label><span>Kaynak (logical)</span>
+                <select id="dcHttpApiLogical">
+                  <option>MB51</option><option>MB52</option><option>ZMM048</option><option>ZMM098</option>
+                  <option>TANIMLAR</option><option>TESIS</option><option>KET</option><option>BAKIM</option><option>LED</option>
+                </select>
+              </label>
+              <label style="min-width:280px"><span>URL</span><input id="dcHttpApiUrl" type="url" placeholder="https://…"></label>
+              <label><span>Format</span><select id="dcHttpApiFormat"><option value="json">json</option><option value="csv">csv</option></select></label>
+              <label><span>json_path</span><input id="dcHttpApiJsonPath" type="text" placeholder="data.rows"></label>
+              <label style="min-width:240px"><span>field_map (JSON)</span><input id="dcHttpApiFieldMap" type="text" placeholder='{"qty":"Miktar"}'></label>
+              <label style="min-width:240px"><span>headers (JSON)</span><input id="dcHttpApiHeaders" type="text" placeholder='{"Authorization":"Bearer …"}'></label>
+              <button id="dcHttpApiAddBtn" class="btn btn-ghost" type="button">Listeye Ekle / Güncelle</button>
+            </div>
+            <div class="table-wrap" style="margin-top:12px">
+              <table class="dashboard-table">
+                <thead><tr><th>Kaynak</th><th>URL</th><th>Format</th><th>Açık</th><th>İşlem</th></tr></thead>
+                <tbody id="dcHttpApiBody"><tr><td colspan="5">Henüz API kaynağı yok.</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Son Sync Sonuçları</h3><p class="muted">POST /api/http-sources/sync çıktısı; pending kaynak güncellemesi Veri Merkezi akışına düşer.</p></div></div>
+            <div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Kaynak</th><th>Sonuç</th><th>Ayrıntı</th></tr></thead><tbody id="dcHttpApiResultsBody"><tr><td colspan="3">Henüz sync yok.</td></tr></tbody></table></div>
+          </article>
+        </div>
         <div id="dcDataPrepPane" class="dc-pane">
           <article class="panel dashboard-card" id="tkExcelFormsPanel">
             <div class="dashboard-card-head"><div><h3>Kurumsal Excel Formları · İndir / İçe Aktar</h3>

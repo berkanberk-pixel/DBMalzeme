@@ -30,7 +30,7 @@ function menu(){const nav=$('.sidebar-nav');if(!nav||nav.dataset.fix28q)return;
  const orig={};$$('.sidebar-nav .nav-item[data-view], .sidebar-bottom .nav-item[data-view]').forEach(n=>{orig[n.dataset.view]=n;n.classList.add('q28-menu-original')});
  const groups=[
  ['Ana Sayfa',[['Genel Bakış','dashboard']]],
- ['Karar Destek',[['Talep Kontrol','decision'],['Kontrol Geçmişi',null,'history']]],
+ ['Karar Destek',[['Talep Kontrol','decision'],['Kesin Kayıt','finalRecord'],['Kontrol Geçmişi',null,'history']]],
  ['Operasyonlar',[['TESİS','opsTesis'],['BAKIM','opsBakim'],['KET','opsKet'],['LED','opsLed']]],
  // New/edit/import/revision are actions on this screen, not duplicate sidebar pages.
  ['Keşif Yönetimi',[['Keşifler ve Taslaklar','kesif']]],
