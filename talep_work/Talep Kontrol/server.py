@@ -1916,18 +1916,107 @@ def sync_http_api_sources(force=False):
 def http_sources_status():
     cfg = load_config()
     last = http_source_adapter.last_sync_status()
+    raw = cfg.get('http_sources') if isinstance(cfg.get('http_sources'), list) else []
+    entries = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        logical = str(item.get('logical') or item.get('source') or '').upper().strip()
+        url = str(item.get('url') or '').strip()
+        if not logical and not url:
+            continue
+        entries.append({
+            'logical': logical,
+            'url': url,
+            'format': str(item.get('format') or 'json'),
+            'json_path': str(item.get('json_path') or ''),
+            'field_map': item.get('field_map') if isinstance(item.get('field_map'), dict) else {},
+            'headers': item.get('headers') if isinstance(item.get('headers'), dict) else {},
+            'enabled': item.get('enabled') is not False,
+        })
     return {
-        'enabled': http_source_adapter.enabled(cfg),
-        'onRefresh': http_source_adapter.on_refresh_enabled(cfg),
+        'enabled': bool(cfg.get('http_sources_enabled')),
+        'active': http_source_adapter.enabled(cfg),
+        'onRefresh': cfg.get('http_sources_on_refresh', True) is not False,
+        'timeoutSec': cfg.get('http_sources_timeout_sec', 30),
+        'entries': entries,
         'configured': [
-            {'logical': e.get('logical'), 'url': e.get('url'), 'format': e.get('format') or ''}
-            for e in http_source_adapter.configured_entries(cfg)
+            {'logical': e.get('logical'), 'url': e.get('url'), 'format': e.get('format') or '', 'enabled': e.get('enabled') is not False}
+            for e in entries if e.get('enabled') is not False and e.get('logical') and e.get('url')
         ],
         'lastSyncAt': last.get('at') or 0,
         'lastResults': last.get('results') or [],
         'writableSharedSqlite': False,
         'appServer': False,
     }
+
+
+def save_http_sources_config(payload):
+    """Persist only HTTP API adapter keys into local config.json (no path unlock)."""
+    if not isinstance(payload, dict):
+        raise ValueError('HTTP API ayar gövdesi geçersiz.')
+    enabled = payload.get('enabled')
+    if enabled is None:
+        enabled = payload.get('http_sources_enabled')
+    on_refresh = payload.get('onRefresh')
+    if on_refresh is None:
+        on_refresh = payload.get('http_sources_on_refresh', True)
+    timeout = payload.get('timeoutSec')
+    if timeout is None:
+        timeout = payload.get('http_sources_timeout_sec', 30)
+    try:
+        timeout_sec = int(timeout)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Zaman aşımı sayı olmalıdır.') from exc
+    if not 5 <= timeout_sec <= 300:
+        raise ValueError('Zaman aşımı 5–300 saniye olmalıdır.')
+    raw_entries = payload.get('entries')
+    if raw_entries is None:
+        raw_entries = payload.get('http_sources')
+    if raw_entries is None:
+        raw_entries = []
+    if not isinstance(raw_entries, list):
+        raise ValueError('http_sources listesi beklenir.')
+    cleaned = []
+    for item in raw_entries:
+        if not isinstance(item, dict):
+            raise ValueError('Her HTTP kaynağı nesne olmalıdır.')
+        logical = str(item.get('logical') or item.get('source') or '').upper().strip()
+        url = str(item.get('url') or '').strip()
+        if logical not in http_source_adapter.ALLOWED_LOGICAL:
+            raise ValueError('Geçersiz logical kaynak: ' + logical)
+        if not url.lower().startswith(('http://', 'https://')):
+            raise ValueError('URL yalnız http/https olabilir: ' + logical)
+        fmt = str(item.get('format') or 'json').strip().lower() or 'json'
+        if fmt not in ('json', 'csv'):
+            raise ValueError('format json veya csv olmalıdır.')
+        entry = {
+            'logical': logical,
+            'url': url,
+            'format': fmt,
+            'enabled': item.get('enabled') is not False,
+        }
+        json_path = str(item.get('json_path') or '').strip()
+        if json_path:
+            entry['json_path'] = json_path
+        field_map = item.get('field_map')
+        if isinstance(field_map, dict) and field_map:
+            entry['field_map'] = {str(k): str(v) for k, v in field_map.items()}
+        headers = item.get('headers')
+        if isinstance(headers, dict) and headers:
+            entry['headers'] = {str(k): str(v) for k, v in headers.items() if v is not None}
+        cleaned.append(entry)
+    disk = {}
+    if CONFIG_PATH.exists():
+        disk = json.loads(CONFIG_PATH.read_text(encoding='utf-8-sig'))
+        if not isinstance(disk, dict):
+            raise ValueError('config.json geçersiz.')
+    disk['http_sources_enabled'] = bool(enabled)
+    disk['http_sources_on_refresh'] = bool(on_refresh)
+    disk['http_sources_timeout_sec'] = timeout_sec
+    disk['http_sources'] = cleaned
+    _write_text_atomic(CONFIG_PATH, json.dumps(disk, indent=2, ensure_ascii=False) + '\n')
+    return http_sources_status()
 
 
 def record_security_status():
@@ -5303,6 +5392,11 @@ class Handler(BaseHTTPRequestHandler):
                 result=sync_http_api_sources(force=force)
                 pending=source_pending_updates(force=True) if result.get('staged') else []
                 return self._send_json({'ok':True,**result,'pendingSourceUpdates':pending,'httpSources':http_sources_status()})
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+        if parsed.path=='/api/http-sources/config':
+            try:
+                payload=self._read_json(max_bytes=256*1024)
+                return self._send_json({'ok':True,**save_http_sources_config(payload)})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
         if parsed.path=='/api/source-select-file':
             try:

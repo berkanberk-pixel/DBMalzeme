@@ -18,7 +18,8 @@
       keys.forEach(k=>{const n=lookup[k];if(n){n.classList.add('nav-item-child');body.appendChild(n);n.addEventListener('click',()=>{det.open=true});}});
       det.appendChild(body);nav.appendChild(det);return det;
     }
-    direct('decision');
+    // Include finalRecord or FIX28J drops the Kesin Kayıt nav node from the DOM.
+    group('Karar Destek',['decision','finalRecord'],true);
     group('Operasyon İzleme',['opsBakim','opsKet','opsLed','opsTesis'],false);
     group('Stok ve Teminat',['stocks','movements','guarantee'],false);
     direct('kesif');direct('data-center');direct('formLibrary');
@@ -72,7 +73,7 @@
   function initDataCenter28J(){
     const tabs=$('.dc-tabs');if(!tabs||$('#tkUxJDcGroups'))return;
     const values=[
-      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness']},
+      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness','httpApi']},
       {id:'import',text:'Veri Hazırla / Import',keys:['dataPrep']},
       {id:'gecmis',text:'Geçmiş ve Arşiv',keys:['snapshots','archive','actions']},
       {id:'yonetim',text:'Yönetim / Rapor',keys:['users','reports']}

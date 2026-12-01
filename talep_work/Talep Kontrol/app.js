@@ -3894,12 +3894,114 @@ function dcStatusBadge(v){const x=String(v||'').toUpperCase();const cls=x==='NOR
 function dcFormatTime(v){if(!v)return '—';try{return new Date(v).toLocaleString('tr-TR')}catch(_){return esc(v)}}
 function dcHealthCell(actual,target,label){return String(actual||'').toUpperCase()===target?`<span class="health-state-dot ${target.toLowerCase()} on" title="${label}">${label}</span>`:'<span class="health-state-empty">—</span>'}
 function showDataCenter(){activateStandaloneView('dataCenterView');loadDataCenter()}
-function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);loadDataCenter()}
+function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);loadDataCenter()}
 let dcLoadGeneration=0;
+let httpApiDraft={entries:[]};
+async function loadHttpApiPane(force){
+  const status=$('#dcHttpApiStatus');
+  try{
+    if(status){status.className='muted';status.textContent='HTTP API durumu yükleniyor…'}
+    const data=await fetchApiJson('/api/http-sources?ts='+Date.now(),{},15000);
+    httpApiDraft={
+      enabled:!!data.enabled,
+      onRefresh:data.onRefresh!==false,
+      timeoutSec:Number(data.timeoutSec||30),
+      entries:Array.isArray(data.entries)?data.entries.map(e=>({...e})):[]
+    };
+    renderHttpApiPane(data);
+  }catch(e){
+    if(status){status.className='decision-save-status bad';status.textContent='HTTP API durumu alınamadı: '+e.message}
+  }
+}
+function renderHttpApiPane(data){
+  const st=data||{};
+  if($('#dcHttpApiEnabled'))$('#dcHttpApiEnabled').value=httpApiDraft.enabled?'true':'false';
+  if($('#dcHttpApiOnRefresh'))$('#dcHttpApiOnRefresh').value=httpApiDraft.onRefresh?'true':'false';
+  if($('#dcHttpApiTimeout'))$('#dcHttpApiTimeout').value=String(httpApiDraft.timeoutSec||30);
+  const status=$('#dcHttpApiStatus');
+  if(status){
+    const when=st.lastSyncAt?new Date(Number(st.lastSyncAt)*1000).toLocaleString('tr-TR'):'—';
+    status.className='muted';
+    status.textContent=`Aktif çekim: ${st.active?'evet':'hayır'} · kayıtlı kaynak: ${(httpApiDraft.entries||[]).length} · son sync: ${when} · appServer=${st.appServer===false?'yok':'?'} · sharedSqlite=${st.writableSharedSqlite===false?'yok':'?'}`;
+  }
+  if($('#dcHttpApiBody')){
+    const rows=(httpApiDraft.entries||[]).map((e,idx)=>`<tr>
+      <td><strong>${esc(e.logical||'')}</strong></td>
+      <td><code title="${esc(e.url||'')}">${esc(e.url||'')}</code></td>
+      <td>${esc(e.format||'json')}</td>
+      <td>${e.enabled===false?'Kapalı':'Açık'}</td>
+      <td><button class="btn btn-ghost dc-http-remove" type="button" data-idx="${idx}">Kaldır</button></td>
+    </tr>`).join('');
+    $('#dcHttpApiBody').innerHTML=rows||'<tr><td colspan="5">Henüz API kaynağı yok. Aşağıdan ekleyin ve Kaydet’e basın.</td></tr>';
+    $$('.dc-http-remove').forEach(b=>b.onclick=()=>{httpApiDraft.entries.splice(Number(b.dataset.idx),1);renderHttpApiPane(st)});
+  }
+  if($('#dcHttpApiResultsBody')){
+    const results=Array.isArray(st.lastResults)?st.lastResults:[];
+    $('#dcHttpApiResultsBody').innerHTML=results.map(r=>{
+      const ok=r.ok!==false && !r.error;
+      const detail=r.error||r.path||r.message||JSON.stringify(r);
+      return `<tr><td>${esc(r.logical||r.source||'—')}</td><td>${ok?'OK':'HATA'}</td><td>${esc(detail)}</td></tr>`;
+    }).join('')||'<tr><td colspan="3">Henüz sync yok.</td></tr>';
+  }
+}
+async function saveHttpApiPane(){
+  const payload={
+    enabled:$('#dcHttpApiEnabled')?.value==='true',
+    onRefresh:$('#dcHttpApiOnRefresh')?.value!=='false',
+    timeoutSec:Number($('#dcHttpApiTimeout')?.value||30),
+    entries:httpApiDraft.entries||[]
+  };
+  const data=await fetchApiJson('/api/http-sources/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},20000);
+  httpApiDraft={
+    enabled:!!data.enabled,
+    onRefresh:data.onRefresh!==false,
+    timeoutSec:Number(data.timeoutSec||30),
+    entries:Array.isArray(data.entries)?data.entries.map(e=>({...e})):[]
+  };
+  renderHttpApiPane(data);
+  toast('HTTP API ayarları kaydedildi.','ok',5000);
+}
+function addHttpApiDraftEntry(){
+  const logical=String($('#dcHttpApiLogical')?.value||'').toUpperCase().trim();
+  const url=String($('#dcHttpApiUrl')?.value||'').trim();
+  const format=String($('#dcHttpApiFormat')?.value||'json').trim().toLowerCase()||'json';
+  const json_path=String($('#dcHttpApiJsonPath')?.value||'').trim();
+  let field_map={},headers={};
+  try{const raw=$('#dcHttpApiFieldMap')?.value?.trim();if(raw)field_map=JSON.parse(raw)}catch(e){return toast('field_map JSON geçersiz: '+e.message,'warn')}
+  try{const raw=$('#dcHttpApiHeaders')?.value?.trim();if(raw)headers=JSON.parse(raw)}catch(e){return toast('headers JSON geçersiz: '+e.message,'warn')}
+  if(!logical||!url)return toast('logical ve URL zorunlu.','warn');
+  if(!url.toLowerCase().startsWith('http://')&&!url.toLowerCase().startsWith('https://'))return toast('URL http/https olmalı.','warn');
+  const entry={logical,url,format,enabled:true};
+  if(json_path)entry.json_path=json_path;
+  if(field_map&&typeof field_map==='object')entry.field_map=field_map;
+  if(headers&&typeof headers==='object')entry.headers=headers;
+  const idx=(httpApiDraft.entries||[]).findIndex(e=>String(e.logical).toUpperCase()===logical);
+  if(idx>=0)httpApiDraft.entries[idx]=entry;else{httpApiDraft.entries=httpApiDraft.entries||[];httpApiDraft.entries.push(entry)}
+  if($('#dcHttpApiUrl'))$('#dcHttpApiUrl').value='';
+  if($('#dcHttpApiJsonPath'))$('#dcHttpApiJsonPath').value='';
+  if($('#dcHttpApiFieldMap'))$('#dcHttpApiFieldMap').value='';
+  if($('#dcHttpApiHeaders'))$('#dcHttpApiHeaders').value='';
+  renderHttpApiPane({lastResults:[]});
+  toast(logical+' listeye alındı. Kaydet’e basmayı unutmayın.','info',5500);
+}
+async function syncHttpApiNow(){
+  const btn=$('#dcHttpApiSyncBtn');if(btn)btn.disabled=true;
+  try{
+    const data=await fetchApiJson('/api/http-sources/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:true})},120000);
+    if(Array.isArray(data.pendingSourceUpdates)&&data.pendingSourceUpdates.length){
+      state.meta.pendingSourceUpdates=data.pendingSourceUpdates;
+    }
+    renderHttpApiPane(data.httpSources||data);
+    toast(data.staged?'HTTP sync tamam: aday kaynak hazır.':'HTTP sync tamam.','ok',6500);
+    await loadSources({silent:true,forceScan:true});
+  }catch(e){toast('HTTP sync hatası: '+e.message,'error',7000)}
+  finally{if(btn)btn.disabled=false}
+}
 async function loadDataCenter(){
   const generation=++dcLoadGeneration;
   const alert=$('#dcAlert'), errors=[];
   const tab=$('.dc-tab.active')?.dataset.dcTab||'health';
+  if(tab==='httpApi'){await loadHttpApiPane(true);if(alert)alert.hidden=true;return}
   const queriesByTab={
     snapshots:[['snapshots','Geçmiş','/api/data-center/snapshots?limit=300',30000,true]],
     actions:[['actions','Aksiyonlar','/api/data-center/actions',30000,true]],
@@ -3999,6 +4101,10 @@ function initEvents(){
   $$('.nav-item[data-view="data-center"]').forEach(b=>b.onclick=showDataCenter);
   $$('.dc-tab').forEach(b=>b.onclick=()=>setDcTab(b.dataset.dcTab));
   if($('#dcRefreshBtn'))$('#dcRefreshBtn').onclick=loadDataCenter;
+  if($('#dcHttpApiRefreshBtn'))$('#dcHttpApiRefreshBtn').onclick=()=>loadHttpApiPane(true);
+  if($('#dcHttpApiSyncBtn'))$('#dcHttpApiSyncBtn').onclick=syncHttpApiNow;
+  if($('#dcHttpApiSaveBtn'))$('#dcHttpApiSaveBtn').onclick=async()=>{try{await saveHttpApiPane()}catch(e){toast('HTTP API kayıt hatası: '+e.message,'error',7000)}};
+  if($('#dcHttpApiAddBtn'))$('#dcHttpApiAddBtn').onclick=addHttpApiDraftEntry;
   if($('#dcIntegrityRunBtn'))$('#dcIntegrityRunBtn').onclick=async()=>{const b=$('#dcIntegrityRunBtn');b.disabled=true;try{toast('Bütünlük kontrolü başlatıldı…');await fetchApiJson('/api/data-center/integrity/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},120000);toast('Bütünlük kontrolü tamamlandı.');await loadDataCenter()}catch(e){toast('Bütünlük kontrolü hatası: '+e.message)}finally{b.disabled=false}};
   if($('#dcSnapshotSource'))$('#dcSnapshotSource').onchange=renderDcSnapshots;
   $$('.control-mode-btn').forEach(b=>b.onclick=()=>setControlMode(b.dataset.controlMode));

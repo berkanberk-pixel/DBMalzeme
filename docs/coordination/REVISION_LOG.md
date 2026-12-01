@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## GAP-001 — 2026-12-01 — FIX28Q menüde Kesin Kayıt + Veri Merkezi HTTP API UI
+
+- Halit ekranı: Karar Destek yalnız Talep Kontrol + Kontrol Geçmişi; API görünmüyor.
+- Kök neden: `operations-experience.js` (FIX28Q) menüyü yeniden kurarken `finalRecord`’u düşürüyordu; HTTP adapter yalnız config/API’de vardı, UI yoktu. Ağ Aktif paylaşımına yeni paket kopyalanmamış olabilir.
+- Düzeltme: FIX28Q + UX28J menüye Kesin Kayıt; Veri Merkezi «HTTP API Kaynakları» sekmesi; `POST /api/http-sources/config`.
+- Dosyalar: `operations-experience.js`, `ux28j.js`, `index.html`, `app.js`, `server.py`, `help-ui.js`, testler.
+- Test: `test_final_record_hydrate`, `test_http_api_ui`.
+
 ## CLEAN-001 — 2026-12-01 — Depo wipe + temiz main + Kesin Kayıt Aktif paketi
 
 - Kullanıcı (Halit): depodaki tüm verileri sil, sonra en son projeyi ekle.
