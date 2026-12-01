@@ -1061,6 +1061,7 @@
           <button class="dc-tab" data-dc-tab="freshness" type="button">Kaynak Güncelliği</button>
           <button class="dc-tab" data-dc-tab="httpApi" type="button">HTTP API Kaynakları</button>
           <button class="dc-tab dc-tab-admin" data-dc-tab="aktifAdmin" type="button" hidden>Aktif Paket</button>
+          <button class="dc-tab dc-tab-admin" data-dc-tab="hermesAi" type="button" hidden>Hermes AI</button>
           <button class="dc-tab" data-dc-tab="dataPrep" type="button">Veri Hazırla</button>
           <button class="dc-tab" data-dc-tab="snapshots" type="button">Snapshot Geçmişi</button>
           <button class="dc-tab" data-dc-tab="archive" type="button">Arşiv / Geçmiş Veri</button>
@@ -1085,6 +1086,49 @@
           <article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Veri Kalitesi Bulguları</h3><p class="muted">Satır bazlı mükerrerlik, referans/orphan ve alan/domain kontrolleri.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Seviye</th><th>Kaynak</th><th>Kod</th><th>Adet</th><th>Açıklama</th></tr></thead><tbody id="dcQualityBody"></tbody></table></div></article>
         </div>
         <div id="dcFreshnessPane" class="dc-pane"><article class="panel dashboard-card"><div class="dashboard-card-head"><div><h3>Kaynak Güncelliği</h3><p class="muted">ZMM098 4 saat; ZMM048, MB51, MB52 ve keşif kaynakları 24 saat.</p></div></div><div class="table-wrap"><table class="dashboard-table"><thead><tr><th>Kaynak</th><th>Son Güncelleme</th><th>Veri Yaşı</th><th>Güncellik Limiti</th><th>Durum</th><th>Zaman Referansı</th></tr></thead><tbody id="dcFreshnessBody"></tbody></table></div></article></div>
+        <div id="dcHermesAiPane" class="dc-pane">
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head operations-head-actions">
+              <div>
+                <h3>Hermes AI API (yönetici)</h3>
+                <p class="muted">Harici çıkarım / sohbet API bağlantısı. Anahtar yalnız bu PC’de DPAPI/Secrets; UNC ve config.json’a yazılmaz. Sohbet asistanı henüz yok.</p>
+              </div>
+              <div class="data-prep-actions">
+                <button id="dcHermesRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
+                <button id="dcHermesTestBtn" class="btn btn-primary" type="button">Bağlantıyı sına</button>
+              </div>
+            </div>
+            <p id="dcHermesStatus" class="muted" role="status">Hermes durumu yükleniyor…</p>
+            <div class="dc-aktif-grid">
+              <div class="dc-aktif-card"><span>Durum</span><strong id="dcHermesEnabledState">—</strong><small id="dcHermesProviderLabel">sağlayıcı —</small></div>
+              <div class="dc-aktif-card"><span>Anahtar</span><strong id="dcHermesSecretState">—</strong><small id="dcHermesSecretHint">ipucu yok</small></div>
+              <div class="dc-aktif-card"><span>Son deneme</span><strong id="dcHermesLastOk">—</strong><small id="dcHermesLastWhen">—</small></div>
+              <div class="dc-aktif-card"><span>Model</span><strong id="dcHermesModelView">—</strong><small id="dcHermesStore">depo —</small></div>
+            </div>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head"><div><h3>Bağlantı profili</h3><p class="muted">OpenAI-uyumlu `/v1` veya özel health URL. İş kuralı motoruna bağlanmaz.</p></div></div>
+            <div class="user-resp-form" style="margin-top:12px">
+              <label><span>Hermes açık</span>
+                <select id="dcHermesEnabled"><option value="false">Kapalı</option><option value="true">Açık</option></select>
+              </label>
+              <label><span>API türü</span>
+                <select id="dcHermesProviderSelect">
+                  <option value="openai_compatible">OpenAI-uyumlu</option>
+                  <option value="custom">Özel (GET base URL)</option>
+                </select>
+              </label>
+              <label style="min-width:280px"><span>Base URL</span><input id="dcHermesBaseUrl" type="url" placeholder="https://api.example/v1" autocomplete="off"></label>
+              <label><span>Model</span><input id="dcHermesModel" type="text" placeholder="gpt-4o-mini" autocomplete="off"></label>
+              <label><span>Zaman aşımı (sn)</span><input id="dcHermesTimeout" type="number" min="5" max="120" step="1" value="20"></label>
+              <label style="min-width:240px"><span>API anahtarı</span><input id="dcHermesApiKey" type="password" placeholder="Yalnız kaydetmek için yazın" autocomplete="new-password"></label>
+              <button id="dcHermesSaveBtn" class="btn btn-primary" type="button">Kaydet</button>
+              <button id="dcHermesClearSecretBtn" class="btn btn-ghost" type="button">Anahtarı sil</button>
+            </div>
+            <p class="muted" style="margin-top:10px">Kayıttan sonra anahtar forma geri yazılmaz. UI’da en fazla son 4 karakter ipucu görünür.</p>
+            <pre id="dcHermesLastTestDetail" class="package-update-detail" aria-live="polite">Son test: —</pre>
+          </article>
+        </div>
         <div id="dcAktifAdminPane" class="dc-pane">
           <article class="panel dashboard-card">
             <div class="dashboard-card-head operations-head-actions">

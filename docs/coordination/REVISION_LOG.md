@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## HERMES-001 — 2026-12-01 — Dilim C: Hermes AI bağlantı paneli
+
+- Halit: A/A2/B sonrası dilim C — rol-kapılı Hermes AI (Veri Merkezi); sohbet yok.
+- Profil: base URL, model, openai_compatible/custom, açık/kapalı; anahtar DPAPI (Win) / yerel Secrets; UI’da yalnız kayıtlı + son 4.
+- API: `GET/POST .../hermes`, `.../config`, `.../test`, `.../clear-secret` — 403 yetkisiz; anahtar log/UNC/config yok.
+- Aktif: `talep-42b613beca0c8a22` (sha256 `2f72a3a6037e0fee5fb2305bc5111b92cf8cf54357b55f518263a4bb5e79cc19`).
+- Test: `tests.test_hermes_ai_panel` 4 OK.
+
 ## ADM-AKTIF-001 — 2026-12-01 — Dilim B: Veri Merkezi Aktif admin paneli
 
 - Halit: A+A2 sonrası dilim B — rol-kapılı Aktif paneli Veri Merkezi’nde; «Yönetim» menü yok.

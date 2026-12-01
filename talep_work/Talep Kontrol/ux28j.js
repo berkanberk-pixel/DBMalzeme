@@ -73,7 +73,7 @@
   function initDataCenter28J(){
     const tabs=$('.dc-tabs');if(!tabs||$('#tkUxJDcGroups'))return;
     const values=[
-      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness','httpApi','aktifAdmin']},
+      {id:'durum',text:'Sistem ve Kaynaklar',keys:['health','freshness','httpApi','aktifAdmin','hermesAi']},
       {id:'import',text:'Veri Hazırla / Import',keys:['dataPrep']},
       {id:'gecmis',text:'Geçmiş ve Arşiv',keys:['snapshots','archive','actions']},
       {id:'yonetim',text:'Yetki / Rapor',keys:['users','reports']}

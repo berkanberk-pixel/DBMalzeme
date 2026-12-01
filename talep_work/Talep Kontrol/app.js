@@ -4193,24 +4193,27 @@ function dcHealthCell(actual,target,label){return String(actual||'').toUpperCase
 function showDataCenter(){activateStandaloneView('dataCenterView');syncAktifAdminTabVisibility();loadDataCenter()}
 function isAktifAdminAllowed(){
   const ctx=state.meta.userContext||{};
-  if(ctx.aktifAdminAllowed===true)return true;
+  if(ctx.aktifAdminAllowed===true||ctx.hermesAdminAllowed===true)return true;
   const role=String(ctx.responsibility?.role||'').toUpperCase();
   return role==='ADMINISTRATOR';
 }
 function syncAktifAdminTabVisibility(){
-  const tab=$('.dc-tab[data-dc-tab="aktifAdmin"]');
-  if(!tab)return;
   const allow=isAktifAdminAllowed();
-  tab.hidden=!allow;
-  if(!allow&&tab.classList.contains('active')){
-    const health=$('.dc-tab[data-dc-tab="health"]');
-    if(health)health.click();
-  }
+  ['aktifAdmin','hermesAi'].forEach(name=>{
+    const tab=$(`.dc-tab[data-dc-tab="${name}"]`);
+    if(!tab)return;
+    tab.hidden=!allow;
+    if(!allow&&tab.classList.contains('active')){
+      const health=$('.dc-tab[data-dc-tab="health"]');
+      if(health)health.click();
+    }
+  });
 }
-function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);if(tab==='aktifAdmin')loadAktifAdminPane(false);loadDataCenter()}
+function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);if(tab==='aktifAdmin')loadAktifAdminPane(false);if(tab==='hermesAi')loadHermesAiPane();loadDataCenter()}
 let dcLoadGeneration=0;
 let httpApiDraft={entries:[]};
 let aktifAdminState={data:null};
+let hermesAiState={data:null};
 async function loadHttpApiPane(force){
   const status=$('#dcHttpApiStatus');
   try{
@@ -4405,6 +4408,84 @@ async function refreshAktifAdminLocalIndex(){
   }catch(e){toast('Yerel indeks yenileme: '+e.message,'error',7000)}
   finally{if(btn)btn.disabled=false}
 }
+function renderHermesAiPane(data){
+  const st=data||hermesAiState.data||{};
+  if($('#dcHermesEnabled'))$('#dcHermesEnabled').value=st.enabled?'true':'false';
+  if($('#dcHermesProviderSelect'))$('#dcHermesProviderSelect').value=st.provider||'openai_compatible';
+  if($('#dcHermesBaseUrl'))$('#dcHermesBaseUrl').value=st.baseUrl||'';
+  if($('#dcHermesModel'))$('#dcHermesModel').value=st.model||'';
+  if($('#dcHermesTimeout'))$('#dcHermesTimeout').value=String(st.timeoutSec||20);
+  if($('#dcHermesApiKey'))$('#dcHermesApiKey').value='';
+  if($('#dcHermesEnabledState'))$('#dcHermesEnabledState').textContent=st.enabled?'Açık':'Kapalı';
+  if($('#dcHermesProviderLabel'))$('#dcHermesProviderLabel').textContent='sağlayıcı '+(st.provider||'—');
+  if($('#dcHermesSecretState'))$('#dcHermesSecretState').textContent=st.hasSecret?'Kayıtlı':'Yok';
+  if($('#dcHermesSecretHint'))$('#dcHermesSecretHint').textContent=st.hasSecret?(st.secretHint?('…'+st.secretHint):'ipucu gizli'):'ipucu yok';
+  if($('#dcHermesLastOk'))$('#dcHermesLastOk').textContent=st.lastTestOk===true?'Başarılı':st.lastTestOk===false?'Başarısız':'—';
+  if($('#dcHermesLastWhen'))$('#dcHermesLastWhen').textContent=st.lastTestUtc?dcFormatTime(st.lastTestUtc):'—';
+  if($('#dcHermesModelView'))$('#dcHermesModelView').textContent=st.model||'—';
+  if($('#dcHermesStore'))$('#dcHermesStore').textContent='depo '+(st.secretStore||'—');
+  const status=$('#dcHermesStatus');
+  if(status){
+    status.className='muted';
+    status.textContent=`Hermes · ${st.enabled?'açık':'kapalı'} · anahtar ${st.hasSecret?'var':'yok'} · sohbet asistanı kapalı · appServer=yok`;
+  }
+  if($('#dcHermesLastTestDetail')){
+    $('#dcHermesLastTestDetail').textContent=st.lastTestMessage
+      ?('Son test: '+(st.lastTestOk?'OK':'HATA')+' · '+st.lastTestMessage)
+      :'Son test: —';
+  }
+}
+async function loadHermesAiPane(){
+  syncAktifAdminTabVisibility();
+  if(!isAktifAdminAllowed()){
+    if($('#dcHermesStatus')){$('#dcHermesStatus').className='decision-save-status bad';$('#dcHermesStatus').textContent='Bu sekme yalnız yönetici hesabına açıktır.'}
+    return null;
+  }
+  const status=$('#dcHermesStatus');
+  if(status){status.className='muted';status.textContent='Hermes durumu yükleniyor…'}
+  try{
+    const data=await fetchApiJson('/api/data-center/hermes?ts='+Date.now(),{},15000);
+    hermesAiState.data=data;
+    renderHermesAiPane(data);
+    return data;
+  }catch(e){
+    if(status){status.className='decision-save-status bad';status.textContent='Hermes: '+(e.message||e)}
+    toast('Hermes durumu alınamadı: '+e.message,'error',7000);
+    return null;
+  }
+}
+async function saveHermesAiPane(){
+  const apiKey=String($('#dcHermesApiKey')?.value||'');
+  const payload={
+    enabled:$('#dcHermesEnabled')?.value==='true',
+    provider:$('#dcHermesProviderSelect')?.value||'openai_compatible',
+    baseUrl:String($('#dcHermesBaseUrl')?.value||'').trim(),
+    model:String($('#dcHermesModel')?.value||'').trim(),
+    timeoutSec:Number($('#dcHermesTimeout')?.value||20)
+  };
+  if(apiKey)payload.apiKey=apiKey;
+  const data=await fetchApiJson('/api/data-center/hermes/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},20000);
+  hermesAiState.data=data;
+  renderHermesAiPane(data);
+  toast(apiKey?'Hermes profili ve anahtar kaydedildi (DPAPI/Secrets).':'Hermes profili kaydedildi.','success',5500);
+}
+async function testHermesAiConnection(){
+  const btn=$('#dcHermesTestBtn');if(btn)btn.disabled=true;
+  try{
+    const data=await fetchApiJson('/api/data-center/hermes/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},90000);
+    hermesAiState.data=data;
+    renderHermesAiPane(data);
+    toast(data.ok?'Hermes bağlantı testi başarılı.':'Hermes testi başarısız: '+(data.message||''),data.ok?'success':'warn',7000);
+  }catch(e){toast('Hermes testi: '+e.message,'error',7500)}
+  finally{if(btn)btn.disabled=false}
+}
+async function clearHermesAiSecret(){
+  if(!confirm('Kayıtlı Hermes API anahtarı bu PC’den silinsin mi?'))return;
+  const data=await fetchApiJson('/api/data-center/hermes/clear-secret',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},15000);
+  hermesAiState.data=data;
+  renderHermesAiPane(data);
+  toast('Hermes anahtarı silindi.','info',5000);
+}
 async function loadDataCenter(){
   const generation=++dcLoadGeneration;
   const alert=$('#dcAlert'), errors=[];
@@ -4412,6 +4493,7 @@ async function loadDataCenter(){
   const tab=$('.dc-tab.active')?.dataset.dcTab||'health';
   if(tab==='httpApi'){await loadHttpApiPane(true);if(alert)alert.hidden=true;return}
   if(tab==='aktifAdmin'){await loadAktifAdminPane(false);if(alert)alert.hidden=true;return}
+  if(tab==='hermesAi'){await loadHermesAiPane();if(alert)alert.hidden=true;return}
   const queriesByTab={
     snapshots:[['snapshots','Geçmiş','/api/data-center/snapshots?limit=300',30000,true]],
     actions:[['actions','Aksiyonlar','/api/data-center/actions',30000,true]],
@@ -4518,6 +4600,10 @@ function initEvents(){
   if($('#dcAktifAdminRefreshBtn'))$('#dcAktifAdminRefreshBtn').onclick=()=>loadAktifAdminPane(false);
   if($('#dcAktifAdminVerifyBtn'))$('#dcAktifAdminVerifyBtn').onclick=()=>loadAktifAdminPane(true);
   if($('#dcAktifAdminIndexBtn'))$('#dcAktifAdminIndexBtn').onclick=refreshAktifAdminLocalIndex;
+  if($('#dcHermesRefreshBtn'))$('#dcHermesRefreshBtn').onclick=()=>loadHermesAiPane();
+  if($('#dcHermesTestBtn'))$('#dcHermesTestBtn').onclick=()=>testHermesAiConnection();
+  if($('#dcHermesSaveBtn'))$('#dcHermesSaveBtn').onclick=async()=>{try{await saveHermesAiPane()}catch(e){toast('Hermes kayıt hatası: '+e.message,'error',7000)}};
+  if($('#dcHermesClearSecretBtn'))$('#dcHermesClearSecretBtn').onclick=async()=>{try{await clearHermesAiSecret()}catch(e){toast('Hermes anahtar silme: '+e.message,'error',7000)}};
   if($('#dcIntegrityRunBtn'))$('#dcIntegrityRunBtn').onclick=async()=>{const b=$('#dcIntegrityRunBtn');b.disabled=true;try{toast('Bütünlük kontrolü başlatıldı…');await fetchApiJson('/api/data-center/integrity/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},120000);toast('Bütünlük kontrolü tamamlandı.');await loadDataCenter()}catch(e){toast('Bütünlük kontrolü hatası: '+e.message)}finally{b.disabled=false}};
   if($('#dcSnapshotSource'))$('#dcSnapshotSource').onchange=renderDcSnapshots;
   $$('.control-mode-btn').forEach(b=>b.onclick=()=>setControlMode(b.dataset.controlMode));
