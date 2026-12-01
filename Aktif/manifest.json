@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "product": "Talep Kontrol",
+  "release_id": "talep-b72523a110511d9d",
+  "package": "Paketler/talep-b72523a110511d9d/TalepKontrol.zip",
+  "sha256": "c934ec34f7c092f943c7a5d52b81c02faf04e4db4905873a7533066b13ae3bdb",
+  "size_bytes": 56331494,
+  "published_utc": "2026-12-01T06:42:19.054556+00:00",
+  "notes": "v1.0.4-kesin-kayit: Kesin Kayıt sayfası (MB51/COMMITTED hydrate) + clean main restore"
+}
