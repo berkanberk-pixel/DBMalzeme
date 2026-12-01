@@ -5,7 +5,9 @@
 - Halit: 25900977 R1/R2/R3 Tekrar — MB51 kesin olduktan sonra neden yeniden yazılıyor?
 - Kök: auto-final poll; in-memory done; `MB51_DIREKT` KayitIslemi/`digest∈özet` skip kırık → MUTABIK iken yeni COMMITTED.
 - Düzeltme: `_auto_final_already_settled` + malzeme parmak izi; farkta tek MB51 mutlak yazma.
+- Aktif: `talep-6bda173f09838840` (sha256 `5c93170c22b403a48b2dc2f5236c14187c43b4abbfef8ccdfb367b2d0c553f83`).
 - Test: `NoNeedlessTekrarTests` (+ mevcut direct/absolute).
+- PR: #19 merged.
 
 ## MB51-DIREKT-001 — 2026-12-01 — Tesis hariç MB51 → kesin (ONAYLA geçmişi yok)
 
