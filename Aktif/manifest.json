@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-e0c1cb6260acfb94",
-  "package": "Paketler/talep-e0c1cb6260acfb94/TalepKontrol.zip",
-  "sha256": "8000b7cd316b683ea94b33ec0d1aaa3c0f33edc657d1f7abc39a21fbff76a9d3",
-  "size_bytes": 56806733,
-  "published_utc": "2026-12-01T10:41:11.233344+00:00",
-  "notes": "v1.0.4-tuketim-birim: Aylık Tüketim MB51 UOM → MB52/TANIMLAR"
+  "release_id": "talep-27c16330bd79b236",
+  "package": "Paketler/talep-27c16330bd79b236/TalepKontrol.zip",
+  "sha256": "b009e37804dbd9c5591c345dee4924964ab25502d5658b0914f06e44037c4512",
+  "size_bytes": 56809527,
+  "published_utc": "2026-12-01T10:51:38.756106+00:00",
+  "notes": "v1.0.4-guncelleme-dongusu: update banner loop fix + paket_bozuk"
 }

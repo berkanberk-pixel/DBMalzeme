@@ -1918,6 +1918,8 @@ def package_update_status(*, write_marker: bool = False):
 
     Does not swap files while the GUI/service is running. When an update is
     available and write_marker=True, sets paket_kontrolu.json for next launch.
+    Clears the marker when already current. Reports broken ZIP/path instead of
+    an endless «kapatıp açın» loop when apply cannot succeed.
     """
     cfg = load_config()
     local_appdata = os.environ.get('LOCALAPPDATA') or ''
@@ -1930,20 +1932,26 @@ def package_update_status(*, write_marker: bool = False):
             local = json.loads(receipt_path.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         local = {}
+    # Running bits win over a stale receipt (prevents forever-restart banner).
+    installed_release = str(RELEASE_ID or cfg.get('release_id') or '').strip()
     local_sha = str(local.get('sha256') or '')
-    local_release = str(local.get('release_id') or RELEASE_ID or cfg.get('release_id') or '')
+    local_release = installed_release or str(local.get('release_id') or '')
     share = str(cfg.get('update_share') or '').strip()
     out = {
         'autoInstallUpdates': cfg.get('auto_install_updates') is True,
         'updateShare': share,
         'localReleaseId': local_release,
         'localSha256': local_sha,
+        'receiptReleaseId': str(local.get('release_id') or ''),
+        'receiptSha256': local_sha,
         'remoteReleaseId': '',
         'remoteSha256': '',
+        'packagePath': '',
         'updateAvailable': False,
         'reachable': False,
         'reason': '',
         'applyOnNextLaunch': False,
+        'error': '',
     }
     if cfg.get('auto_install_updates') is not True:
         out['reason'] = 'otomatik_kapali'
@@ -1954,36 +1962,117 @@ def package_update_status(*, write_marker: bool = False):
     try:
         share_path = Path(share)
         # update_share points at ...\Aktif
+        aktif_root = share_path
         manifest_path = share_path / 'manifest.json'
         if not manifest_path.is_file() and (share_path / 'Aktif' / 'manifest.json').is_file():
-            manifest_path = share_path / 'Aktif' / 'manifest.json'
+            aktif_root = share_path / 'Aktif'
+            manifest_path = aktif_root / 'manifest.json'
         if not manifest_path.is_file():
             out['reason'] = 'yayin_yok'
             return out
         remote = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
         out['reachable'] = True
-        out['remoteReleaseId'] = str(remote.get('release_id') or '')
-        out['remoteSha256'] = str(remote.get('sha256') or '')
+        out['remoteReleaseId'] = str(remote.get('release_id') or '').strip()
+        out['remoteSha256'] = str(remote.get('sha256') or '').strip()
         if remote.get('schema') != 1 or remote.get('product') != 'Talep Kontrol':
             out['reason'] = 'manifest_gecersiz'
             return out
-        if out['remoteSha256'] and out['remoteSha256'] != local_sha:
-            out['updateAvailable'] = True
-            out['reason'] = 'guncelleme_hazir'
-            out['applyOnNextLaunch'] = True
+        pkg_rel = str(remote.get('package') or '').replace('\\', '/').strip()
+        package_path = aktif_root.joinpath(*pkg_rel.split('/')) if pkg_rel else None
+        if package_path is not None:
+            out['packagePath'] = str(package_path)
+        # Current if running release matches Aktif (heal receipt silently).
+        if out['remoteReleaseId'] and installed_release and out['remoteReleaseId'] == installed_release:
+            out['reason'] = 'guncel'
+            out['localSha256'] = out['remoteSha256'] or local_sha
+            if write_marker or (local.get('sha256') != out['remoteSha256']
+                                or str(local.get('release_id') or '') != out['remoteReleaseId']):
+                try:
+                    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+                    payload = {
+                        'product': 'Talep Kontrol',
+                        'sha256': out['remoteSha256'],
+                        'release_id': out['remoteReleaseId'],
+                        'installed_utc': datetime.now(timezone.utc).isoformat(),
+                        'install_dir': str(APP_DIR),
+                        'healed': True,
+                    }
+                    tmp = receipt_path.with_name('.' + receipt_path.name + '.' + uuid.uuid4().hex + '.tmp')
+                    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                    os.replace(tmp, receipt_path)
+                    out['localSha256'] = out['remoteSha256']
+                    out['receiptSha256'] = out['remoteSha256']
+                    out['receiptReleaseId'] = out['remoteReleaseId']
+                except OSError:
+                    pass
+            try:
+                marker_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return out
+        sha_differs = bool(out['remoteSha256']) and out['remoteSha256'] != local_sha
+        release_differs = bool(out['remoteReleaseId']) and out['remoteReleaseId'] != local_release
+        if not sha_differs and not release_differs:
+            out['reason'] = 'guncel'
+            try:
+                marker_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return out
+        # Update needed — verify ZIP before telling the user to restart forever.
+        pkg_error = ''
+        if package_path is None or not package_path.is_file():
+            pkg_error = 'Aktif ZIP bulunamadı' + (f': {package_path}' if package_path else '')
+        else:
+            size = package_path.stat().st_size
+            expected = remote.get('size_bytes')
+            if type(expected) is int and size != expected:
+                pkg_error = f'ZIP boyutu uyuşmuyor (dosya={size}, manifest={expected})'
+            else:
+                try:
+                    import otomatik_guncelleyici as _ug
+                    digest = _ug.sha256(package_path)
+                    if out['remoteSha256'] and digest != out['remoteSha256']:
+                        pkg_error = (
+                            f'ZIP SHA-256 uyuşmuyor (dosya={digest[:12]}…, '
+                            f'manifest={out["remoteSha256"][:12]}…)'
+                        )
+                except Exception as exc:
+                    pkg_error = f'ZIP doğrulanamadı: {exc}'
+        out['updateAvailable'] = True
+        if pkg_error:
+            out['reason'] = 'paket_bozuk'
+            out['error'] = pkg_error
+            out['applyOnNextLaunch'] = False
             if write_marker:
                 marker_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = marker_path.with_name('.' + marker_path.name + '.' + uuid.uuid4().hex + '.tmp')
                 payload = {
-                    'result': 'guncelleme_hazir',
+                    'result': 'paket_bozuk',
+                    'error': pkg_error,
                     'remoteReleaseId': out['remoteReleaseId'],
                     'remoteSha256': out['remoteSha256'],
+                    'packagePath': out['packagePath'],
                     'checked_utc': datetime.now(timezone.utc).isoformat(),
                 }
                 tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
                 os.replace(tmp, marker_path)
-        else:
-            out['reason'] = 'guncel'
+            return out
+        out['reason'] = 'guncelleme_hazir'
+        out['applyOnNextLaunch'] = True
+        if write_marker:
+            marker_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = marker_path.with_name('.' + marker_path.name + '.' + uuid.uuid4().hex + '.tmp')
+            payload = {
+                'result': 'guncelleme_hazir',
+                'remoteReleaseId': out['remoteReleaseId'],
+                'remoteSha256': out['remoteSha256'],
+                'localReleaseId': local_release,
+                'localSha256': local_sha,
+                'checked_utc': datetime.now(timezone.utc).isoformat(),
+            }
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            os.replace(tmp, marker_path)
         return out
     except Exception as exc:
         out['reason'] = 'kontrol_basarisiz'
