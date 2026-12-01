@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## MB51-DIREKT-001 — 2026-12-01 — Tesis hariç MB51 → kesin (ONAYLA geçmişi yok)
+
+- Halit: Kaydedilmiş Kontrol / ONAYLA COMMITTED olmasa da Tesis dışı MB51 fiili otomatik kesin kayıt.
+- Yol: `try_auto_final_records` → `_try_auto_final_mb51_direct` (hydrate MB51, birim MB51→MB52, bakiye+kapasite fail-closed, `OTOMATIK_KESIN_KAYIT_MB51_DIREKT`).
+- Tesis / yetkisiz / kapasite yetersiz: yazmaz. Ön ONAYLA yolu (MB51 mutlak) aynı kaldı.
+- Tercih: `preferences.md` (MB51 kesin otoritesi, geçmiş ONAYLA olmasa da).
+- Test: `tests.test_mb51_direct_kesin` 5 OK; `tests.test_mb51_absolute_kesin` 3 OK.
+
 ## HERMES-001 — 2026-12-01 — Dilim C: Hermes AI bağlantı paneli
 
 - Halit: A/A2/B sonrası dilim C — rol-kapılı Hermes AI (Veri Merkezi); sohbet yok.

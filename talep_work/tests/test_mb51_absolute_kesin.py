@@ -70,6 +70,7 @@ class AutoFinalMb51AbsoluteWireTests(unittest.TestCase):
              mock.patch.object(srv, '_notif_state', return_value={'items': {}}), \
              mock.patch.object(srv, '_notif_upsert'), \
              mock.patch.object(srv, '_save_notif_state'), \
+             mock.patch.object(srv, '_try_auto_final_mb51_direct', return_value=([], [])), \
              mock.patch.object(srv.DATA_ARCH_V2, 'audit', side_effect=lambda *a, **k: audits.append((a, k))):
             result = srv.try_auto_final_records(limit=5)
 
@@ -98,6 +99,7 @@ class AutoFinalMb51AbsoluteWireTests(unittest.TestCase):
         with mock.patch.object(srv, 'load_config', return_value={'auto_final_record': True}), \
              mock.patch.object(srv.central_security, 'final_record_allowed_here', return_value=True), \
              mock.patch.object(srv, 'record_header_rows', return_value=[header]), \
+             mock.patch.object(srv, '_try_auto_final_mb51_direct', return_value=([], [])), \
              mock.patch.object(srv, 'save_control_payload') as save_mock:
             result = srv.try_auto_final_records(limit=5)
         self.assertTrue(result.get('ok'))

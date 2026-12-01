@@ -305,7 +305,11 @@ def mb51_realized(rec: Optional[dict]) -> bool:
 
 
 def auto_final_eligible(is_tesis: bool, rec: Optional[dict]) -> bool:
-    """[3] Tesis hariç: MB51 fiili gerçekleşmişse otomatik kesin kayıt adayı (fark dahil)."""
+    """[3] Tesis hariç: MB51 fiili gerçekleşmişse otomatik kesin kayıt adayı (fark dahil).
+
+    Halit 2026-12-01: önceki ONAYLA COMMITTED olmasa da MB51 direkt kesin adayı
+    aynı fiili doğrulamayı kullanır; Tesis hâlâ False.
+    """
     if is_tesis:
         return False
     return mb51_realized(rec)
