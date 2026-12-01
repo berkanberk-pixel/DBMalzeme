@@ -123,6 +123,7 @@ class FinalRecordHydrateTests(unittest.TestCase):
         self.assertIn('def hydrate_final_record_reservation', py)
         self.assertIn('def final_record_candidates', py)
         self.assertIn('def _mb51_row_transfer_scope', py)
+        self.assertIn('def _mb51_infer_reservation_scope', py)
         menu = (ROOT / 'operations-experience.js').read_text(encoding='utf-8')
         self.assertIn("['Kesin Kayıt','finalRecord']", menu)
         ux = (ROOT / 'ux28j.js').read_text(encoding='utf-8')
@@ -161,6 +162,81 @@ class FinalRecordHydrateTests(unittest.TestCase):
         self.assertEqual(row['recvDY'], 'H01')
         self.assertEqual(row['sourceDYDesc'], 'Kaynak Depo')
         self.assertEqual(row['recvUYDesc'], 'Hedef Depo')
+
+    def test_mb51_stock_ledger_two_legs_fills_talep_eden(self):
+        """Halit 25909484 pattern: source plant/dy only on legs; no target_* columns."""
+        con = sqlite3.connect(self.db)
+        con.execute('DELETE FROM mb51')
+        # Source leg posts earlier (issuing); receiving leg later — equal qty STOCK_LEDGER.
+        rows = (
+            ('5100000001', 10, '6520', 'Y200', '2026-11-04'),
+            ('5100000002', 8, '6520', 'Y200', '2026-11-04'),
+            ('5100000001', 10, '4520', 'H55', '2026-11-05'),
+            ('5100000002', 8, '4520', 'H55', '2026-11-05'),
+        )
+        for mat, qty, plant, dy, posted in rows:
+            con.execute(
+                "INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,qty,uom,plant,dy,"
+                "reservation,route_layout) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                ('D4', posted, posted, '411', mat, mat, qty, 'AD', plant, dy,
+                 '25909484', 'STOCK_LEDGER'))
+        con.execute(
+            "INSERT OR REPLACE INTO depots(uy,dy,dy_desc,depot_type,work_type,contract,company,active) "
+            "VALUES('6520','Y200','Kaynak Y200','DEPO','KET','','','X')")
+        con.execute(
+            "INSERT OR REPLACE INTO depots(uy,dy,dy_desc,depot_type,work_type,contract,company,active) "
+            "VALUES('4520','H55','Hedef H55','DEPO','KET','','','X')")
+        con.commit()
+        con.close()
+        self._refresh_index_hashes()
+        with mock.patch.object(ie, 'storage_root', return_value=self.index_root), \
+             mock.patch.object(srv, 'APP_DIR', self.app_dir), \
+             mock.patch.object(srv, 'reservation_control_history',
+                               return_value={'reservationNo': '25909484', 'count': 0,
+                                             'controlled': False, 'latest': None, 'items': []}):
+            out = srv.hydrate_final_record_reservation('25909484')
+        self.assertEqual(out['source'], 'MB51')
+        self.assertGreaterEqual(len(out['rows']), 2)
+        for row in out['rows']:
+            self.assertEqual(row['sourceUY'], '6520')
+            self.assertEqual(row['sourceDY'], 'Y200')
+            self.assertEqual(row['recvUY'], '4520')
+            self.assertEqual(row['recvDY'], 'H55')
+            self.assertEqual(row['sourceDYDesc'], 'Kaynak Y200')
+            self.assertEqual(row['recvUYDesc'], 'Hedef H55')
+
+    def test_mb51_source_only_rows_use_target_column_votes(self):
+        """Source stock filled; target_* present on subset → Talep Eden from target votes."""
+        con = sqlite3.connect(self.db)
+        con.execute('DELETE FROM mb51')
+        con.execute(
+            "INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,qty,uom,plant,dy,"
+            "reservation,target_plant,target_dy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ('D5', '2026-11-05', '2026-11-05', '301', '5100001111', 'M1', 4, 'AD',
+             '6520', 'Y200', '25909484', '4520', 'H77'))
+        con.execute(
+            "INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,qty,uom,plant,dy,"
+            "reservation) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ('D5b', '2026-11-05', '2026-11-05', '301', '5100002222', 'M2', 2, 'AD',
+             '6520', 'Y200', '25909484'))
+        con.execute(
+            "INSERT OR REPLACE INTO depots(uy,dy,dy_desc,depot_type,work_type,contract,company,active) "
+            "VALUES('4520','H77','Hedef H77','DEPO','KET','','','X')")
+        con.commit()
+        con.close()
+        self._refresh_index_hashes()
+        with mock.patch.object(ie, 'storage_root', return_value=self.index_root), \
+             mock.patch.object(srv, 'APP_DIR', self.app_dir), \
+             mock.patch.object(srv, 'reservation_control_history',
+                               return_value={'reservationNo': '25909484', 'count': 0,
+                                             'controlled': False, 'latest': None, 'items': []}):
+            out = srv.hydrate_final_record_reservation('25909484')
+        by_mat = {r['materialCode']: r for r in out['rows']}
+        self.assertEqual(by_mat['5100001111']['recvDY'], 'H77')
+        # Second material had no target_* on its own row — reservation inference fills it.
+        self.assertEqual(by_mat['5100002222']['sourceDY'], 'Y200')
+        self.assertEqual(by_mat['5100002222']['recvUY'], '4520')
+        self.assertEqual(by_mat['5100002222']['recvDY'], 'H77')
 
     def test_committed_header_fills_mb51_incomplete_scope(self):
         con = sqlite3.connect(self.db)

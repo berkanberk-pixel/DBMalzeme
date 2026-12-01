@@ -3358,7 +3358,7 @@ def _mb51_row_transfer_scope(row):
         receiver = (stock[0], receiver[1])
     sender = explicit_src if all(explicit_src) else stock
     # Stock leg on the receiving depot with empty/incomplete target → not a sender scope.
-    if all(stock) and all(receiver) and stock == receiver and not all(explicit_src):
+    if all(stock) and receiver[1] and stock == (receiver[0] or stock[0], receiver[1]) and not all(explicit_src):
         return None
     if not all(sender) or not receiver[1]:
         return None
@@ -3368,6 +3368,126 @@ def _mb51_row_transfer_scope(row):
     if sender == (tgt_uy, receiver[1]):
         return None
     return sender[0], sender[1], tgt_uy, receiver[1]
+
+
+def _mb51_abs_qty(row):
+    try:
+        return abs(float(row.get('qty') or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _mb51_infer_reservation_scope(raw_rows, prefer_senders=None):
+    """Infer one (src_uy, src_dy, tgt_uy, tgt_dy) for Talep Edilen/Eden cards.
+
+    Handles STOCK_LEDGER exports (no target_* columns): two distinct plant/dy
+    stock legs on the same reservation → prefer_senders (or dominant) = source,
+    other = receiver. Also aggregates explicit target_* / source_* votes.
+    """
+    prefer_senders = {tuple(s) for s in (prefer_senders or []) if s and len(s) == 2 and s[0] and s[1]}
+    complete = {}
+    senders = {}
+    receivers = {}
+    stock_legs = {}
+    stock_earliest = {}
+    for r in raw_rows or []:
+        move = str(r.get('movement') or '').strip().upper()
+        if move not in mb51_reconciliation.MOVEMENTS:
+            continue
+        qty = _mb51_abs_qty(r)
+        if qty <= 0:
+            continue
+        posted = str(r.get('posting_date') or r.get('date') or '').strip()
+        scope = _mb51_row_transfer_scope(r)
+        if scope:
+            complete[scope] = complete.get(scope, 0) + qty
+            senders[scope[:2]] = senders.get(scope[:2], 0) + qty
+            receivers[scope[2:]] = receivers.get(scope[2:], 0) + qty
+            continue
+        stock = (str(r.get('plant') or '').strip(), str(r.get('dy') or '').strip())
+        explicit_src = (str(r.get('source_plant') or '').strip(), str(r.get('source_dy') or '').strip())
+        receiver = (str(r.get('target_plant') or '').strip(), str(r.get('target_dy') or '').strip())
+        if move in ('311', '312') and not receiver[0] and stock[0]:
+            receiver = (stock[0], receiver[1])
+        if all(explicit_src):
+            senders[explicit_src] = senders.get(explicit_src, 0) + qty
+        if receiver[1]:
+            key = (receiver[0] or '', receiver[1])
+            receivers[key] = receivers.get(key, 0) + qty
+        if all(stock):
+            stock_legs[stock] = stock_legs.get(stock, 0) + qty
+            if posted and (stock not in stock_earliest or posted < stock_earliest[stock]):
+                stock_earliest[stock] = posted
+    if complete:
+        if prefer_senders:
+            preferred = [(s, w) for s, w in complete.items() if s[:2] in prefer_senders]
+            if preferred:
+                return max(preferred, key=lambda kv: kv[1])[0]
+        return max(complete.items(), key=lambda kv: kv[1])[0]
+    if senders and receivers:
+        src_pool = [(k, w) for k, w in senders.items() if k in prefer_senders] if prefer_senders else list(senders.items())
+        if not src_pool:
+            src_pool = list(senders.items())
+        src = max(src_pool, key=lambda kv: kv[1])[0]
+        recv_candidates = [(k, w) for k, w in receivers.items() if k[1] and k != src and (k[0], k[1]) != src]
+        if not recv_candidates:
+            recv_candidates = [(k, w) for k, w in receivers.items() if k[1]]
+        if recv_candidates:
+            tgt = max(recv_candidates, key=lambda kv: kv[1])[0]
+            tgt_uy = tgt[0] or src[0]
+            if tgt_uy and (src[0], src[1]) != (tgt_uy, tgt[1]):
+                return src[0], src[1], tgt_uy, tgt[1]
+    # STOCK_LEDGER: two+ stock depots. Keep known Talep Edilen (prefer_senders) as source.
+    # Tie-break: earlier posting_date ≈ issuing leg (Talep Edilen).
+    distinct = [(k, w) for k, w in stock_legs.items() if all(k)]
+    if len(distinct) >= 2:
+        def _stock_rank(item):
+            depot, weight = item
+            earliest = stock_earliest.get(depot) or '9999-99-99'
+            return (-weight, earliest, depot[0], depot[1])
+        ordered = sorted(distinct, key=_stock_rank)
+        src = None
+        if prefer_senders:
+            ranked = sorted(
+                ((k, stock_legs.get(k, 0)) for k in prefer_senders if k in stock_legs),
+                key=lambda kv: _stock_rank(kv))
+            if ranked:
+                src = ranked[0][0]
+        if src is None:
+            src = ordered[0][0]
+        for cand, _weight in ordered:
+            if cand != src:
+                return src[0], src[1], cand[0], cand[1]
+    return None
+
+
+def _mb51_complete_scope(source_uy, source_dy, target_uy, target_dy, reservation_scope):
+    """Fill missing legs from reservation-level MB51 inference (never swaps a known source)."""
+    source_uy = str(source_uy or '').strip()
+    source_dy = str(source_dy or '').strip()
+    target_uy = str(target_uy or '').strip()
+    target_dy = str(target_dy or '').strip()
+    if reservation_scope:
+        rs_uy, rs_dy, rt_uy, rt_dy = reservation_scope
+        if not (source_uy and source_dy):
+            source_uy = source_uy or rs_uy
+            source_dy = source_dy or rs_dy
+        if not target_dy:
+            # If reservation source matches our source, take its target; else if our
+            # source matches reservation target, swap interpretation carefully.
+            if (source_uy, source_dy) == (rs_uy, rs_dy) or not source_uy:
+                target_uy = target_uy or rt_uy
+                target_dy = rt_dy
+            elif (source_uy, source_dy) == (rt_uy, rt_dy):
+                # Material fallback latched onto receiving stock leg — repair.
+                source_uy, source_dy = rs_uy, rs_dy
+                target_uy, target_dy = rt_uy, rt_dy
+            else:
+                target_uy = target_uy or rt_uy
+                target_dy = target_dy or rt_dy
+        elif not target_uy:
+            target_uy = rt_uy or rs_uy
+    return source_uy, source_dy, target_uy, target_dy
 
 
 def _enrich_workspace_rows_depot_desc(connection, rows):
@@ -3439,11 +3559,13 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
 
     Qty baseline = net realized transfer qty per material (absolute when net>0).
     Scope prefers the most common source/target pair among transfer movements.
-    Fills Talep Edilen (source) / Talep Eden (recv) for decision cards.
+    Fills Talep Edilen (source) / Talep Eden (recv) for decision cards — including
+    STOCK_LEDGER files that only expose plant/dy on both legs (no target_* columns).
     """
     raw = [dict(r) for r in connection.execute(
         'SELECT material_code,material_desc,uom,plant,dy,target_plant,target_dy,'
-        'source_plant,source_dy,movement,qty,reservation,route_layout '
+        'source_plant,source_dy,movement,qty,reservation,route_layout,'
+        'posting_date,date '
         'FROM mb51 WHERE reservation=? AND TRIM(COALESCE(material_code,\'\'))<>\'\' '
         'ORDER BY posting_date DESC,id DESC', (reservation_no,)).fetchall()]
     if not raw:
@@ -3476,8 +3598,9 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
             bucket['uom'] = str(r.get('uom') or '').strip()
         if not bucket['materialDesc'] and r.get('material_desc'):
             bucket['materialDesc'] = str(r.get('material_desc') or '').strip()
-    rows = []
-    for i, mat in enumerate(sorted(by_mat), start=1):
+    # Pass 1: per-material legs (may leave Talep Eden empty on STOCK_LEDGER).
+    draft = []
+    for mat in sorted(by_mat):
         b = by_mat[mat]
         net = float(b['net'] or 0)
         qty = abs(net) if abs(net) > 1e-9 else 0.0
@@ -3489,7 +3612,6 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
             scope = max(b['scopes'].items(), key=lambda kv: kv[1])[0]
             source_uy, source_dy, target_uy, target_dy = scope
         else:
-            # Fallback: first resolvable transfer scope among material rows.
             source_uy = source_dy = target_uy = target_dy = ''
             for sample in raw:
                 if str(sample.get('material_code') or '').strip() != mat:
@@ -3499,15 +3621,76 @@ def _hydrate_rows_from_mb51(connection, reservation_no):
                     source_uy, source_dy, target_uy, target_dy = resolved
                     break
             if not (source_uy and source_dy):
-                sample = next((r for r in raw if str(r.get('material_code') or '').strip() == mat), {})
-                source_uy = str(sample.get('source_plant') or sample.get('plant') or '').strip()
-                source_dy = str(sample.get('source_dy') or sample.get('dy') or '').strip()
-                target_uy = str(sample.get('target_plant') or '').strip()
-                target_dy = str(sample.get('target_dy') or '').strip()
+                mat_rows = [
+                    r for r in raw
+                    if str(r.get('material_code') or '').strip() == mat
+                    and str(r.get('movement') or '').strip().upper() in mb51_reconciliation.MOVEMENTS]
+                leg_qty = {}
+                leg_earliest = {}
+                for r in mat_rows:
+                    stock = (str(r.get('plant') or '').strip(), str(r.get('dy') or '').strip())
+                    if not all(stock):
+                        continue
+                    qn = _mb51_abs_qty(r)
+                    leg_qty[stock] = leg_qty.get(stock, 0) + qn
+                    posted = str(r.get('posting_date') or r.get('date') or '').strip() or '9999-99-99'
+                    if stock not in leg_earliest or posted < leg_earliest[stock]:
+                        leg_earliest[stock] = posted
+                    if not target_dy:
+                        target_uy = target_uy or str(r.get('target_plant') or '').strip()
+                        target_dy = target_dy or str(r.get('target_dy') or '').strip()
+                if leg_qty:
+                    # Issuing leg ≈ earlier posting; do not latch onto receiving mirror.
+                    source_uy, source_dy = min(
+                        leg_qty.keys(),
+                        key=lambda d: (-leg_qty[d], leg_earliest.get(d, '9999-99-99'), d[0], d[1]))
+                else:
+                    sample = next((r for r in mat_rows), {})
+                    source_uy = str(sample.get('source_plant') or sample.get('plant') or '').strip()
+                    source_dy = str(sample.get('source_dy') or sample.get('dy') or '').strip()
+                    target_uy = str(sample.get('target_plant') or '').strip()
+                    target_dy = str(sample.get('target_dy') or '').strip()
+        draft.append({
+            'materialCode': mat, 'materialDesc': b['materialDesc'], 'qty': qty, 'uom': b['uom'],
+            'sourceUY': source_uy, 'sourceDY': source_dy, 'recvUY': target_uy, 'recvDY': target_dy,
+        })
+    prefer_senders = [
+        (d['sourceUY'], d['sourceDY']) for d in draft if d.get('sourceUY') and d.get('sourceDY')]
+    reservation_scope = _mb51_infer_reservation_scope(raw, prefer_senders=prefer_senders)
+    rows = []
+    for i, d in enumerate(draft, start=1):
+        source_uy, source_dy, target_uy, target_dy = _mb51_complete_scope(
+            d['sourceUY'], d['sourceDY'], d['recvUY'], d['recvDY'], reservation_scope)
         rows.append(_workspace_row_from_parts(
-            reservation_no, mat, b['materialDesc'], qty, b['uom'],
+            reservation_no, d['materialCode'], d['materialDesc'], d['qty'], d['uom'],
             source_uy, source_dy, target_uy, target_dy,
-            item_no=str(i), row_no=i, status='MB51_KAYNAK', delivered_qty=qty))
+            item_no=str(i), row_no=i, status='MB51_KAYNAK', delivered_qty=d['qty']))
+    # Align empty receiving legs from reservation scope / majority (multi-source OK).
+    if rows and reservation_scope:
+        for row in rows:
+            if not (row.get('recvUY') and row.get('recvDY')):
+                row['recvUY'] = reservation_scope[2]
+                row['recvDY'] = reservation_scope[3]
+            if not (row.get('sourceUY') and row.get('sourceDY')):
+                row['sourceUY'] = reservation_scope[0]
+                row['sourceDY'] = reservation_scope[1]
+    elif rows:
+        recv_votes = {}
+        src_votes = {}
+        for row in rows:
+            rk = (str(row.get('recvUY') or ''), str(row.get('recvDY') or ''))
+            sk = (str(row.get('sourceUY') or ''), str(row.get('sourceDY') or ''))
+            if rk[1]:
+                recv_votes[rk] = recv_votes.get(rk, 0) + 1
+            if sk[1]:
+                src_votes[sk] = src_votes.get(sk, 0) + 1
+        majority_recv = max(recv_votes.items(), key=lambda kv: kv[1])[0] if recv_votes else ('', '')
+        majority_src = max(src_votes.items(), key=lambda kv: kv[1])[0] if src_votes else ('', '')
+        for row in rows:
+            if not (row.get('recvUY') and row.get('recvDY')) and majority_recv[1]:
+                row['recvUY'], row['recvDY'] = majority_recv
+            if not (row.get('sourceUY') and row.get('sourceDY')) and majority_src[1]:
+                row['sourceUY'], row['sourceDY'] = majority_src
     return _enrich_workspace_rows_depot_desc(connection, rows)
 
 

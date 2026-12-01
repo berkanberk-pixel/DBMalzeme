@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## HYD-002 — 2026-12-01 — STOCK_LEDGER MB51: Talep Eden hâlâ «-» (25909484)
+
+- Halit ekranı: toast «Kesin kayıt … kaynak MB51 (ZMM048 yok)»; Talep Edilen 6520/Y200 dolu; Talep Eden tamamen «-».
+- Kök neden (PR #9 sonrası): STOCK_LEDGER satırlarında `target_*` yok; hydrate SELECT `posting_date` taşımıyordu; eşit miktarlı iki stock bacakta kaynak/hedef ayrımı kırılıyordu.
+- Düzeltme: MB51 raw’a `posting_date/date`; rezervasyon-scope çıkarımı (`prefer_senders` + erken posting ≈ Talep Edilen); boş `recv*`’i diğer stock bacaktan doldur; TANIMLAR `dy_desc`.
+- Aktif: `talep-0e8fec882ba8692c` (sha256 `263d877402e57c91075343048f5c1e551b4f582781909895ba101cce66b2d544`).
+- Test: `tests.test_final_record_hydrate` 7 OK (stock-ledger iki bacak + target oyları).
+
 ## HYD-001 — 2026-12-01 — ZMM048 silinince Talep Edilen/Eden kartları (Kesin Kayıt hydrate)
 
 - Halit: ZMM048’den düşen rezervasyonda depo kartları nasıl dolacak?
