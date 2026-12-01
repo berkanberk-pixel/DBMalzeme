@@ -11,7 +11,7 @@ import form_excel
 import codecs
 from collections import Counter, defaultdict
 from functools import lru_cache
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import uuid
 import mimetypes
@@ -1911,6 +1911,84 @@ def sync_http_api_sources(force=False):
     if result.get('staged'):
         invalidate_source_snapshot()
     return result
+
+
+def package_update_status(*, write_marker: bool = False):
+    """Compare local install receipt/config to network Aktif manifest (read-only).
+
+    Does not swap files while the GUI/service is running. When an update is
+    available and write_marker=True, sets paket_kontrolu.json for next launch.
+    """
+    cfg = load_config()
+    local_appdata = os.environ.get('LOCALAPPDATA') or ''
+    userdata = Path(local_appdata) / 'TalepKontrol' if local_appdata else (APP_DIR.parent / 'TalepKontrol')
+    receipt_path = userdata / 'Guncelleme' / 'son_kurulum.json'
+    marker_path = userdata / 'Guncelleme' / 'paket_kontrolu.json'
+    local = {}
+    try:
+        if receipt_path.is_file():
+            local = json.loads(receipt_path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        local = {}
+    local_sha = str(local.get('sha256') or '')
+    local_release = str(local.get('release_id') or RELEASE_ID or cfg.get('release_id') or '')
+    share = str(cfg.get('update_share') or '').strip()
+    out = {
+        'autoInstallUpdates': cfg.get('auto_install_updates') is True,
+        'updateShare': share,
+        'localReleaseId': local_release,
+        'localSha256': local_sha,
+        'remoteReleaseId': '',
+        'remoteSha256': '',
+        'updateAvailable': False,
+        'reachable': False,
+        'reason': '',
+        'applyOnNextLaunch': False,
+    }
+    if cfg.get('auto_install_updates') is not True:
+        out['reason'] = 'otomatik_kapali'
+        return out
+    if not share:
+        out['reason'] = 'update_share_yok'
+        return out
+    try:
+        share_path = Path(share)
+        # update_share points at ...\Aktif
+        manifest_path = share_path / 'manifest.json'
+        if not manifest_path.is_file() and (share_path / 'Aktif' / 'manifest.json').is_file():
+            manifest_path = share_path / 'Aktif' / 'manifest.json'
+        if not manifest_path.is_file():
+            out['reason'] = 'yayin_yok'
+            return out
+        remote = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        out['reachable'] = True
+        out['remoteReleaseId'] = str(remote.get('release_id') or '')
+        out['remoteSha256'] = str(remote.get('sha256') or '')
+        if remote.get('schema') != 1 or remote.get('product') != 'Talep Kontrol':
+            out['reason'] = 'manifest_gecersiz'
+            return out
+        if out['remoteSha256'] and out['remoteSha256'] != local_sha:
+            out['updateAvailable'] = True
+            out['reason'] = 'guncelleme_hazir'
+            out['applyOnNextLaunch'] = True
+            if write_marker:
+                marker_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = marker_path.with_name('.' + marker_path.name + '.' + uuid.uuid4().hex + '.tmp')
+                payload = {
+                    'result': 'guncelleme_hazir',
+                    'remoteReleaseId': out['remoteReleaseId'],
+                    'remoteSha256': out['remoteSha256'],
+                    'checked_utc': datetime.now(timezone.utc).isoformat(),
+                }
+                tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                os.replace(tmp, marker_path)
+        else:
+            out['reason'] = 'guncel'
+        return out
+    except Exception as exc:
+        out['reason'] = 'kontrol_basarisiz'
+        out['error'] = str(exc)
+        return out
 
 
 def http_sources_status():
@@ -5552,7 +5630,14 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+        if route == '/api/package-update/status':
+            try:
+                q=urllib.parse.parse_qs(parsed.query)
+                write_marker=str((q.get('mark') or ['0'])[0]).strip() in ('1','true','yes')
+                return self._send_json({'ok':True,**package_update_status(write_marker=write_marker)})
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/engine-status':
             try:
                 return self._send_json({'ok':True,'dataEngine':_engine_snapshot()})

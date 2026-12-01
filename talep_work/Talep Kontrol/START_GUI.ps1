@@ -544,7 +544,10 @@ try {
             if ($script:updateCheck.Process.ExitCode -eq 0 -and (Test-Path -LiteralPath $script:updateCheck.Status -PathType Leaf)) {
                 $result=(Get-Content -LiteralPath $script:updateCheck.Status -Raw -Encoding UTF8 | ConvertFrom-Json).result
             }
-            Show-TalepUpdateResult $result
+            # Periodic checks: only notify when action is needed / failed (not every "guncel").
+            if ($result -in @('guncelleme_hazir','yayin_yok','servis_acik','kontrol_basarisiz','guncellendi')) {
+                Show-TalepUpdateResult $result
+            }
         } catch {
             try { Show-TalepUpdateResult 'kontrol_basarisiz' } catch {}
         } finally {
@@ -595,10 +598,30 @@ try {
             try {
                 if ($env:TALEP_UPDATE_RESULT) { Show-TalepUpdateResult $env:TALEP_UPDATE_RESULT }
                 if ($BackgroundUpdatePlan) {
-                    $process=Start-Process -FilePath $BackgroundUpdatePlan.Python -ArgumentList ($BackgroundUpdatePlan.Args + '--check-only') `
-                        -WorkingDirectory $BackgroundUpdatePlan.WorkDir -WindowStyle Hidden -PassThru
-                    $script:updateCheck=@{Process=$process; Status=$BackgroundUpdatePlan.Status}
-                    $updateTimer.Start()
+                    $script:BackgroundUpdatePlan = $BackgroundUpdatePlan
+                    $script:StartTalepBgUpdateCheck = {
+                        if ($script:updateCheck -and $script:updateCheck.Process -and !$script:updateCheck.Process.HasExited) { return }
+                        $statusPath = Join-Path $script:BackgroundUpdatePlan.WorkDir ('update-bg-'+[guid]::NewGuid().ToString('N')+'.json')
+                        $argList = New-Object System.Collections.Generic.List[string]
+                        foreach ($a in @($script:BackgroundUpdatePlan.Args)) { [void]$argList.Add([string]$a) }
+                        for ($i=0; $i -lt $argList.Count; $i++) {
+                            if ($argList[$i] -eq '--status-file' -and ($i+1) -lt $argList.Count) {
+                                $argList[$i+1] = '"'+$statusPath+'"'
+                            }
+                        }
+                        [void]$argList.Add('--check-only')
+                        $process=Start-Process -FilePath $script:BackgroundUpdatePlan.Python -ArgumentList $argList.ToArray() `
+                            -WorkingDirectory $script:BackgroundUpdatePlan.WorkDir -WindowStyle Hidden -PassThru
+                        $script:updateCheck=@{Process=$process; Status=$statusPath}
+                        $updateTimer.Start()
+                    }
+                    & $script:StartTalepBgUpdateCheck
+                    if (-not $script:packageWatchTimer) {
+                        $script:packageWatchTimer = New-Object System.Windows.Forms.Timer
+                        $script:packageWatchTimer.Interval = 600000  # 10 dk: oturumda ağ Aktif değişimini yakala
+                        $script:packageWatchTimer.Add_Tick({ try { & $script:StartTalepBgUpdateCheck } catch {} })
+                        $script:packageWatchTimer.Start()
+                    }
                 }
             } catch {
                 Show-TalepUpdateResult 'kontrol_basarisiz'
@@ -748,6 +771,11 @@ try {
     $window.Add_FormClosed({
         $updateTimer.Stop()
         $updateTimer.Dispose()
+        if ($script:packageWatchTimer) {
+            $script:packageWatchTimer.Stop()
+            $script:packageWatchTimer.Dispose()
+            $script:packageWatchTimer=$null
+        }
         if ($script:updateCheck) {
             # The check may finish writing its durable marker after close.
             $script:updateCheck.Process.Dispose()

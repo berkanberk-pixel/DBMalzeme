@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## UPD-001 — 2026-12-01 — Yerel Aktif otomatik güncelleme (açılışta uygula)
+
+- Halit: ağ/merkezi uygulama değişince local güncellenmiyor.
+- Kök neden: AUTO_BASLAT yalnız arka plan `--check-only` yapıyordu; kurulum sonraki açılışa kalıyordu; açık port `servis_acik` ile sonsuz ertelenebiliyordu.
+- Düzeltme: açılışta SHA farklıysa hemen kur; eski hizmetlere shutdown; oturumda 10 dk’da bir check + `/api/package-update/status`.
+- Dosyalar: `otomatik_guncelleyici.py`, `AUTO_BASLAT.ps1`, `START_GUI.ps1`, `server.py`, `app.js`, testler.
+- Aktif: `talep-c163188471ea085d` (sha256 `2fd7dae3b581eb91e20f4b19e568d8a9d4cc3068a5c133bfea2fb77ce9c847ec`); eski `talep-5ce6720f5d8736f2` kaldırıldı.
+- Test: `tests.test_otomatik_guncelleyici` 6 OK; `test_http_api_ui` / `test_app_icon_assets` OK.
+
 ## GAP-001 — 2026-12-01 — FIX28Q menüde Kesin Kayıt + Veri Merkezi HTTP API UI
 
 - Halit ekranı: Karar Destek yalnız Talep Kontrol + Kontrol Geçmişi; API görünmüyor.

@@ -48,17 +48,39 @@ window.addEventListener('talep-update-result', event=>{
   const outcomes={
     guncellendi:['Talep Kontrol güncellendi.','success'],
     guncel:['Talep Kontrol zaten güncel.','info'],
-    guncelleme_hazir:['Yeni güncelleme hazır. Sonraki açılışta uygulanacak.','info'],
+    guncelleme_hazir:['Ağda yeni Aktif paket var. Uygulamayı kapatıp yeniden açın; paket bu açılışta kurulur.','warn'],
     yayin_yok:['Merkezi yayın bulunamadı veya ağ paylaşımına erişilemedi. Yerel kurulum açıldı.','warn'],
-    servis_acik:['Başka bir oturum açık. Güncelleme sonraki açılışa ertelendi.','warn'],
+    servis_acik:['Başka bir oturum/hizmet açık. Güncelleme ertelendi; uygulamayı tamamen kapatıp yeniden açın.','warn'],
     kontrol_basarisiz:['Güncelleme kontrolü tamamlanamadı. Yerel kurulum açıldı.','warn'],
     otomatik_kapali:['Otomatik güncelleme kapalı.','info'],
     yerel_baslatma:['Yerel açılışta güncelleme kontrolü yapılmadı.','info']
   };
   if(!Object.hasOwn(outcomes,event.detail))return;
   const [message,tone]=outcomes[event.detail];
-  toast(message,tone,6500,'Güncelleme durumu');
+  toast(message,tone,tone==='warn'?9000:6500,'Güncelleme durumu');
 });
+let packageUpdateWatchTimer=null;
+async function checkPackageUpdateStatus({mark=true,quiet=false}={}){
+  try{
+    const data=await fetchApiJson('/api/package-update/status?mark='+(mark?'1':'0')+'&ts='+Date.now(),{},12000);
+    if(!data||!data.ok)return data;
+    if(data.updateAvailable){
+      window.dispatchEvent(new CustomEvent('talep-update-result',{detail:'guncelleme_hazir'}));
+    }else if(!quiet && data.reason==='guncel'){
+      /* periodic quiet checks stay silent when already current */
+    }
+    return data;
+  }catch(e){
+    if(!quiet)console.warn('package-update status',e);
+    return null;
+  }
+}
+function startPackageUpdateWatch(){
+  if(packageUpdateWatchTimer)return;
+  // Mid-session: detect network Aktif changes; apply still happens on next cold launch.
+  checkPackageUpdateStatus({mark:true,quiet:true});
+  packageUpdateWatchTimer=setInterval(()=>checkPackageUpdateStatus({mark:true,quiet:true}),10*60*1000);
+}
 
 let tkFormLastValidated=null;
 async function tkPreviewFormExcel(){
@@ -4284,5 +4306,7 @@ window.addEventListener('pageshow',()=>{closeSignalSent=false;sendHeartbeat()});
     showLoadingIssue(msg);
     toast(msg,'warn',7000);
     scheduleBackgroundSourceSync();
+  }finally{
+    try{startPackageUpdateWatch()}catch(err){console.warn('package update watch',err)}
   }
 })();

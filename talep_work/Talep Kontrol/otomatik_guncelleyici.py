@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Talep Kontrol - prelaunch-only, verified update client.
+"""Talep Kontrol - verified update client for network Aktif publications.
 
-Never starts another program, never writes to the central share. It copies an
-admin-published immutable ZIP, checks SHA-256, stages it, preserves local data,
-and swaps the local application while no Talep Kontrol GUI is running.
+Installs before GUI launch whenever the remote Aktif SHA differs from the local
+receipt. While the GUI is running, use --check-only (safe): never swaps files
+under a live install. Stale local services on 8765-8769 are asked to shut down
+before an apply attempt so leftover ports do not silently defer forever.
 
 Security boundary: manifest hashes verify integrity, not publisher identity.
 Production requires administrator-only SMB/NTFS write ACLs and BT approval.
@@ -22,6 +23,8 @@ import shutil
 import socket
 import sys
 import time
+import urllib.error
+import urllib.request
 import uuid
 import zipfile
 
@@ -29,7 +32,7 @@ PRODUCT = "Talep Kontrol"
 REQUIRED = {
     "Talep Kontrol.vbs", "AUTO_BASLAT.ps1", "otomatik_guncelleyici.py",
     "START_GUI.ps1", "server.py", "index.html", "config.json",
-    "windows_launcher.py",
+    "windows_launcher.py", "http_source_adapter.py",
     "PYTHON_BOOTSTRAP.ps1", "WEBVIEW2_HAZIRLA.ps1",
     "amount-analysis.css", "app.js", "assets/brand/talep-kontrol-kurumsal.png", "assets/brand/talep-kontrol.ico", "assets/brand/talep-kontrol.ico.png", "brand-v1.css", "desktop-status.css", "desktop-status.js", "export-utils.js", "form-elements.css", "help-ui.css", "help-ui.js", "operations-experience.css", "operations-experience.js", "operations-tables.js", "operations-work.css", "operations-work.js", "responsive.css", "startup_runner.py", "styles.css", "ux28j.css", "ux28j.js", "webgl-themes28l.css", "webgl-themes28l.js",
     "control_read_index.py", "data_architecture_v2.py", "f604_summary.py", "form_excel.py", "kesif_drafts28q.py", "project_ids28r.py",
@@ -43,6 +46,7 @@ KEEP_DIRS = (
 MAX_EXPANDED_BYTES = 1_000_000_000
 MAX_ENTRIES = 3000
 RELEASE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
+LOCAL_PORTS = range(8765, 8770)
 
 
 def canonical_unc(value):
@@ -65,8 +69,19 @@ def log(destination: pathlib.Path, message: str) -> None:
     print(message, flush=True)
 
 
+def resolve_share_root(share: pathlib.Path) -> pathlib.Path:
+    """Accept either ...\\9-Uygulama or ...\\9-Uygulama\\Aktif as share input."""
+    share = pathlib.Path(share)
+    if (share / "Aktif" / "manifest.json").is_file():
+        return share
+    if share.name.casefold() == "aktif" and (share / "manifest.json").is_file():
+        return share.parent
+    return share
+
+
 def valid_manifest(share: pathlib.Path) -> tuple[dict, pathlib.Path]:
-    manifest_path = share / "Aktif" / "manifest.json"
+    root = resolve_share_root(share)
+    manifest_path = root / "Aktif" / "manifest.json"
     data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     if data.get("schema") != 1 or data.get("product") != PRODUCT:
         raise ValueError("Aktif yayin formati gecersiz.")
@@ -85,7 +100,7 @@ def valid_manifest(share: pathlib.Path) -> tuple[dict, pathlib.Path]:
     size = data.get("size_bytes")
     if type(size) is not int or not 0 < size <= MAX_EXPANDED_BYTES:
         raise ValueError("Yayin boyutu gecersiz.")
-    return data, share / "Aktif" / "Paketler" / parts[1] / "TalepKontrol.zip"
+    return data, root / "Aktif" / "Paketler" / parts[1] / "TalepKontrol.zip"
 
 
 def validate_zip(archive: pathlib.Path) -> None:
@@ -98,7 +113,6 @@ def validate_zip(archive: pathlib.Path) -> None:
         for member in source.infolist():
             if member.is_dir():
                 continue
-            count += 1
             name = member.filename
             parts = pathlib.PurePosixPath(name).parts
             if (len(parts) < 2 or parts[0] != PRODUCT or
@@ -115,6 +129,7 @@ def validate_zip(archive: pathlib.Path) -> None:
             total += member.file_size
             if total > MAX_EXPANDED_BYTES or count > MAX_ENTRIES:
                 raise ValueError("ZIP boyut veya dosya adedi sinirini asiyor.")
+            count += 1
         missing = {p.casefold() for p in REQUIRED} - seen
         if missing:
             raise ValueError("Guncelleme icin zorunlu dosyalar eksik: " + ", ".join(sorted(missing)))
@@ -213,10 +228,38 @@ def locked(path: pathlib.Path):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
+def _http_json(url: str, method: str = "GET", timeout: float = 0.7):
+    req = urllib.request.Request(url, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw else {}
+    except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def talep_service_on_port(port: int) -> bool:
+    data = _http_json(f"http://127.0.0.1:{port}/api/health", timeout=0.5)
+    return isinstance(data, dict) and data.get("app") == PRODUCT
+
+
+def stop_stale_local_services(logfile: pathlib.Path | None = None) -> int:
+    """Ask leftover Talep Kontrol listeners to shut down before package swap."""
+    stopped = 0
+    for port in LOCAL_PORTS:
+        if not talep_service_on_port(port):
+            continue
+        _http_json(f"http://127.0.0.1:{port}/api/shutdown", method="POST", timeout=1.5)
+        stopped += 1
+        if logfile is not None:
+            log(logfile, f"Eski yerel hizmet kapatma istendi: port {port}")
+    if stopped:
+        time.sleep(0.8)
+    return stopped
+
+
 def other_service_running() -> bool:
-    if os.name != "nt":
-        return False
-    for port in range(8765, 8770):
+    for port in LOCAL_PORTS:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                 return True
@@ -225,29 +268,45 @@ def other_service_running() -> bool:
     return False
 
 
+def local_is_current(receipt: dict, manifest: dict, target: pathlib.Path) -> bool:
+    if not target.is_dir():
+        return False
+    if receipt.get("sha256") != manifest.get("sha256"):
+        return False
+    remote_release = str(manifest.get("release_id") or "")
+    local_release = str(receipt.get("release_id") or "")
+    if remote_release and local_release and remote_release != local_release:
+        return False
+    return True
+
+
 def run(share: pathlib.Path, target: pathlib.Path, userdata: pathlib.Path, *, check_only=False) -> str:
-    """Return one of: guncel, guncellendi, yayin_yok, servis_acik.
+    """Return one of: guncel, guncellendi, guncelleme_hazir, yayin_yok, servis_acik.
 
     On error raise. Caller logs and continues with existing installation.
     """
     logfile = userdata / "Guncelleme" / "guncelleme.log"
     receipt = userdata / "Guncelleme" / "son_kurulum.json"
     with locked(userdata / "Guncelleme" / "islem.lock"):
-        manifest_path = share / "Aktif" / "manifest.json"
+        root = resolve_share_root(share)
+        manifest_path = root / "Aktif" / "manifest.json"
         if not manifest_path.is_file():
             log(logfile, "Aktif yayin yok veya ag erisilemiyor. Yerel uygulama korunuyor.")
             return "yayin_yok"
-        manifest, package = valid_manifest(share)
+        manifest, package = valid_manifest(root)
         try:
             local = json.loads(receipt.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             local = {}
-        if local.get("sha256") == manifest["sha256"] and target.is_dir():
+        if local_is_current(local, manifest, target):
             return "guncel"
         if not package.is_file() or package.stat().st_size != manifest["size_bytes"]:
             raise RuntimeError("Aktif yayin paketi eksik veya boyutu uyusmuyor.")
         if check_only:
             return "guncelleme_hazir"
+        # Leftover ports from a previous crash would otherwise defer forever.
+        if other_service_running():
+            stop_stale_local_services(logfile)
         if other_service_running():
             log(logfile, "Yerel uygulama hizmeti acik; guncelleme sonraki acilisa ertelendi.")
             return "servis_acik"
@@ -299,7 +358,7 @@ def main() -> int:
     try:
         result = run(args.share_root, args.install_dir, args.user_data, check_only=args.check_only)
         if args.check_only:
-            write_receipt(logfile.with_name("paket_kontrolu.json"), {"result": result})
+            write_receipt(logfile.with_name("paket_kontrolu.json"), {"result": result, "checked_utc": dt.datetime.now(dt.timezone.utc).isoformat()})
         log(logfile, "SONUC: " + result)
         if args.status_file is not None:
             write_receipt(args.status_file, {"result": result})
@@ -307,6 +366,10 @@ def main() -> int:
     except Exception as e:
         try:
             log(logfile, "UYARI: " + str(e))
+            if args.check_only:
+                write_receipt(logfile.with_name("paket_kontrolu.json"), {"result": "kontrol_basarisiz", "error": str(e)})
+            if args.status_file is not None:
+                write_receipt(args.status_file, {"result": "kontrol_basarisiz", "error": str(e)})
         except OSError:
             pass
         return 2
