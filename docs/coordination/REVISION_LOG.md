@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## F010-KESIF-001 — 2026-12-01 — MB51 fiili keşif kalanından düşülür
+
+- Halit: «kalan keşifi neden hesaplamıyor» → F-010 onayı: MB51 gerçekleşenleri bakiyeden düş.
+- Formül: `MevcutKalan (talep öncesi) = Keşif − MB51 depo fiili − diğer bekleyen onay`; talep `afterRequest` / kapı karşılaştırmasında.
+- Kod: `depot_discovery_issued`; `capacity_source_facts` `discoveryGiven`/`discoveryRemaining`; kapasite + `app.js` given/remaining; `CURRENT_RULES` `mb51_used` / `used_in_current_decision_engine` true.
+- Tesis: çoklu proje PYP yok → fiili yalnız malzeme toplamına; tek projede proje kalanına.
+- Test: `tests.test_kesif_mb51_remaining` (+ unit fallback / auto coverage).
+- Aktif: `talep-b3073d428a6f2434` (sha256 `c55834cda0a6c62930ab47e4941b0852a8198b143ddeab1e35d4102b068d50cc`).
+
 ## MB51-TEKRAR-001 — 2026-12-01 — MUTABIK sonrası gereksiz Tekrar durduruldu
 
 - Halit: 25900977 R1/R2/R3 Tekrar — MB51 kesin olduktan sonra neden yeniden yazılıyor?

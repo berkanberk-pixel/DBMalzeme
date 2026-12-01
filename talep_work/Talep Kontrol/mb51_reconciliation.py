@@ -270,6 +270,34 @@ def group_control_rows(rows):
     return list(groups.values())
 
 
+_EMPTY_DEPOT_ISSUED = (
+    'Bu depo/malzeme için MB51 nakil kanıtı bulunamadı.',
+    'Bu depo için doğrulanmış gelen nakil bulunamadı.',
+)
+
+
+def depot_discovery_issued(connection, material, target_uy, target_dy, uom):
+    """Closed MB51 receipts for keşif remaining (F-010).
+
+    No inbound transfer evidence ⇒ verified 0 (never delivered). Ambiguous or
+    partial routes stay unverified — capacity must not invent a balance.
+    """
+    result = depot_actual(connection, material, target_uy, target_dy, uom)
+    if result.get('verified'):
+        return result
+    err = text(result.get('error'))
+    if err in _EMPTY_DEPOT_ISSUED:
+        return {
+            'verified': True, 'found': False, 'actualQty': 0.0, 'events': 0,
+            'routes': 0, 'error': '', 'empty': True,
+            'scope': {
+                'target_uy': text(target_uy), 'target_dy': text(target_dy),
+                'uom': unit(uom),
+            },
+        }
+    return result
+
+
 def depot_actual(connection, material, target_uy, target_dy, uom):
     """Read-only depot receipt total; reuse transfer validation for each route.
 

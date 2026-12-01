@@ -16,6 +16,12 @@ class KesifUnitFallbackTests(unittest.TestCase):
             CREATE TABLE kesif(dy TEXT, material_code TEXT, work_code TEXT, uom TEXT,
                                project TEXT, remaining REAL, issue INTEGER, mismatch INTEGER,
                                sheet TEXT, row_no INTEGER);
+            CREATE TABLE mb51(
+              doc TEXT, date TEXT, posting_date TEXT, movement TEXT, material_code TEXT,
+              material_desc TEXT, material_group TEXT, material_group_desc TEXT, qty REAL, uom TEXT,
+              plant TEXT, dy TEXT, reservation TEXT, amount_upb REAL, pyp TEXT, target_dy TEXT,
+              target_plant TEXT, doc_year TEXT, doc_item TEXT, source_plant TEXT, source_dy TEXT,
+              route_layout TEXT, uom_layout TEXT, search_text TEXT);
         ''')
         return c
 

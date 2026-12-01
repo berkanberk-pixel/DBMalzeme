@@ -3,7 +3,23 @@ import re
 import unicodedata
 
 from commitment_balances import BalanceError
+import mb51_reconciliation
 from mb51_reconciliation import text, unit
+
+
+def _planned_qty(row):
+    """İndeks remaining=planned modelinde planned yoksa remaining kullan."""
+    if row.get('planned') is not None and str(row.get('planned')).strip() != '':
+        try:
+            return float(row['planned'])
+        except (TypeError, ValueError):
+            pass
+    if row.get('remaining') is not None and str(row.get('remaining')).strip() != '':
+        try:
+            return float(row['remaining'])
+        except (TypeError, ValueError):
+            return None
+    return None
 
 
 def project_name(value):
@@ -87,10 +103,33 @@ def read_facts(connection, request, exemptions, fingerprints):
                 raise BalanceError('Proje adı birden fazla proje kimliğine karşılık geliyor: ' + name)
             pid = ids.pop() if ids else stable_project_id(dy, name)
             project_ids.add(pid)
-            if row.get('remaining') is None:projects[pid]=None
-            elif pid not in projects or projects[pid] is not None:projects[pid] = projects.get(pid, 0) + float(row['remaining'])
+            # Proje kapasitesi ham keşif (planned) üzerinden; MB51 PYP yoksa
+            # depo fiili aşağıda yalnız malzeme toplam kalanına uygulanır.
+            planned_row = _planned_qty(row)
+            if planned_row is None:projects[pid]=None
+            elif pid not in projects or projects[pid] is not None:projects[pid] = projects.get(pid, 0) + planned_row
+        planned_values = [_planned_qty(r) for r in rows]
+        planned_sum = sum(planned_values) if rows and all(v is not None for v in planned_values) else None
+        given = 0.0
+        remaining = planned_sum
+        if planned_sum is not None and not ex.get('discoveryExempt'):
+            # F-010: Mevcut kalan = Keşif − MB51 fiili (− bekleyen onay evaluate'de).
+            issued = mb51_reconciliation.depot_discovery_issued(connection, code, uy, dy, material_unit)
+            if not issued.get('verified') or issued.get('actualQty') is None:
+                raise BalanceError(
+                    code + ': ' + (issued.get('error') or 'MB51 fiili keşif düşümü doğrulanamadı.')
+                )
+            given = float(issued['actualQty'])
+            remaining = planned_sum - given
+            # Tek projede depo fiili o projeye yazılır; çoklu projede PYP yok → yalnız malzeme toplamı.
+            live = [pid for pid, qty in projects.items() if qty is not None]
+            if is_tesis and given and len(live) == 1:
+                only = live[0]
+                projects[only] = float(projects[only]) - given
         output[code] = {'uom': material_unit, 'unitPrice': price, 'isTesis': is_tesis,
-                        'discoveryRemaining': sum(float(r['remaining']) for r in rows) if rows and all(r.get('remaining') is not None for r in rows) else None,
+                        'discoveryPlanned': planned_sum,
+                        'discoveryGiven': None if planned_sum is None else given,
+                        'discoveryRemaining': remaining,
                         'projects': projects, 'projectIds':sorted(project_ids) if is_tesis else [],'discoveryExempt': bool(ex.get('discoveryExempt')),
                         'guaranteeExempt': bool(ex.get('guaranteeExempt'))}
     all_guarantee_exempt=bool(output) and all(r['guaranteeExempt'] for r in output.values())

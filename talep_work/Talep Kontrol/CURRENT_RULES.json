@@ -79,7 +79,7 @@
     "formula": "Kaynak yalnız Keşif miktarını verir. Kalan = Keşif − (MB51 fiili + ara/kesin taahhüt).",
     "decision": "Yeni talep hesaplanan kalan keşif ile karşılaştırılır.",
     "mb52_stock_subtracted": false,
-    "mb51_used": false,
+    "mb51_used": true,
     "duplicate_depot_material_rule": "KET/BAKIM/LED aynı Depo+Malzeme satırları toplanır; pozitif ve negatif kalanlar mahsup edilir.",
     "same_material_rows_can_be_summed_for_control": true,
     "raw_rows_are_displayed_separately": true
@@ -97,7 +97,7 @@
   "mb51": {
     "authoritative_completed_movements": true,
     "read_only": true,
-    "used_in_current_decision_engine": false,
+    "used_in_current_decision_engine": true,
     "future_reporting_source": true,
     "default_movement_types": [
       "301",
