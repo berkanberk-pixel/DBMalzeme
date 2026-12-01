@@ -1182,7 +1182,7 @@ def user_context(audit=False):
     }
     if central_security.is_designated_administrator():
         resp={**resp,'role':'ADMINISTRATOR','active':True}
-    result={**ident,'responsibility':resp}
+    result={**ident,'responsibility':resp,'aktifAdminAllowed':aktif_admin_allowed()}
     if audit and not _SESSION_AUDITED:
         try: DATA_ARCH_V2.audit('SESSION','SESSION_OPENED',ident['login'],'COMPUTER',ident['computerName'],result)
         except Exception: pass
@@ -2076,6 +2076,171 @@ def package_update_status(*, write_marker: bool = False):
         return out
     except Exception as exc:
         out['reason'] = 'kontrol_basarisiz'
+        out['error'] = str(exc)
+        return out
+
+
+def aktif_admin_allowed() -> bool:
+    """Dilim B: Aktif admin paneli — AD administrator veya kayıtlı Halit hesabı."""
+    try:
+        if central_security.is_designated_administrator():
+            return True
+        return bool(central_security.role_allowed(load_config(), 'administrator'))
+    except Exception:
+        return False
+
+
+def _aktif_share_roots(cfg=None):
+    cfg = cfg if isinstance(cfg, dict) else load_config()
+    share = str(cfg.get('update_share') or '').strip()
+    if not share:
+        return '', None, None
+    share_path = Path(share)
+    aktif_root = share_path
+    if not (share_path / 'manifest.json').is_file() and (share_path / 'Aktif' / 'manifest.json').is_file():
+        aktif_root = share_path / 'Aktif'
+    # Parent of ...\Aktif is usually 9-Uygulama (UNC copy target root).
+    publish_root = aktif_root.parent if aktif_root.name.casefold() == 'aktif' else aktif_root
+    return share, aktif_root, publish_root
+
+
+def aktif_admin_snapshot(*, verify_zip: bool = False):
+    """Read-only Aktif / son_kurulum görünümü (yazma / UNC yayın yok).
+
+    Dilim B: yönetici Veri Merkezi kartları. Canlı paket swap ve UNC yayın GUI yok.
+    """
+    if not aktif_admin_allowed():
+        raise PermissionError('Aktif paket paneli yalnız yönetici hesabına açıktır.')
+    cfg = load_config()
+    local_appdata = os.environ.get('LOCALAPPDATA') or ''
+    userdata = Path(local_appdata) / 'TalepKontrol' if local_appdata else (APP_DIR.parent / 'TalepKontrol')
+    receipt_path = userdata / 'Guncelleme' / 'son_kurulum.json'
+    receipt = {}
+    try:
+        if receipt_path.is_file():
+            receipt = json.loads(receipt_path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        receipt = {}
+    share, aktif_root, publish_root = _aktif_share_roots(cfg)
+    out = {
+        'allowed': True,
+        'updateShare': share,
+        'aktifRoot': str(aktif_root) if aktif_root else '',
+        'publishRoot': str(publish_root) if publish_root else '',
+        'localReleaseId': str(RELEASE_ID or cfg.get('release_id') or '').strip(),
+        'localBuild': str(APP_BUILD or cfg.get('build') or '').strip(),
+        'localInstallDir': str(APP_DIR),
+        'receiptPath': str(receipt_path),
+        'receipt': {
+            'releaseId': str(receipt.get('release_id') or ''),
+            'sha256': str(receipt.get('sha256') or ''),
+            'installedUtc': str(receipt.get('installed_utc') or ''),
+            'installDir': str(receipt.get('install_dir') or ''),
+            'healed': bool(receipt.get('healed')),
+        },
+        'manifest': None,
+        'packages': [],
+        'verify': None,
+        'reachable': False,
+        'copyInstructions': [],
+        'notes': [
+            'UNC «yayınla» bu panelde yok — dış Yönetim Paneli / ACL sonrası.',
+            'Canlı dosya swap yok; istemci banner veya açılışta kurar.',
+            'Ana menüde ayrı «Yönetim» grubu yoktur.',
+        ],
+    }
+    out['copyInstructions'] = [
+        '1) Yeni TalepKontrol.zip dosyasını ağda `...\\9-Uygulama\\Aktif\\Paketler\\<release_id>\\TalepKontrol.zip` yoluna kopyalayın.',
+        '2) Aynı klasör ağacında `Aktif\\manifest.json` içindeki release_id, package, sha256 ve size_bytes alanlarını güncelleyin.',
+        '3) Bu panelde «ZIP doğrula» ile SHA/boyut eşleşmesini okuyun (yazma yok).',
+        '4) İstemciler açılışta veya güncelleme banner’ından kurar; canlı swap yapılmaz.',
+        '5) Ortak yazılabilir SQLite ve ayrı uygulama sunucusu kullanılmaz.',
+    ]
+    if publish_root:
+        out['copyInstructions'].insert(
+            0,
+            'Hedef UNC (okuma): ' + str(aktif_root) + ' · yayın kökü: ' + str(publish_root),
+        )
+    if not aktif_root:
+        out['error'] = 'update_share yapılandırılmamış.'
+        return out
+    try:
+        manifest_path = aktif_root / 'manifest.json'
+        if not manifest_path.is_file():
+            out['error'] = 'Aktif manifest.json bulunamadı.'
+            return out
+        remote = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        out['reachable'] = True
+        out['manifest'] = {
+            'releaseId': str(remote.get('release_id') or ''),
+            'sha256': str(remote.get('sha256') or ''),
+            'sizeBytes': remote.get('size_bytes'),
+            'package': str(remote.get('package') or ''),
+            'publishedUtc': str(remote.get('published_utc') or ''),
+            'notes': str(remote.get('notes') or ''),
+            'schema': remote.get('schema'),
+            'product': str(remote.get('product') or ''),
+        }
+        packages_root = aktif_root / 'Paketler'
+        packages = []
+        if packages_root.is_dir():
+            for folder in sorted(packages_root.iterdir(), key=lambda p: p.name.casefold(), reverse=True):
+                if not folder.is_dir() or not folder.name.lower().startswith('talep-'):
+                    continue
+                zip_path = folder / 'TalepKontrol.zip'
+                size = zip_path.stat().st_size if zip_path.is_file() else None
+                packages.append({
+                    'releaseId': folder.name,
+                    'path': str(zip_path),
+                    'exists': zip_path.is_file(),
+                    'sizeBytes': size,
+                    'isCurrent': folder.name == out['manifest']['releaseId'],
+                    'sizeMatchesManifest': (
+                        type(out['manifest']['sizeBytes']) is int
+                        and size == out['manifest']['sizeBytes']
+                        if folder.name == out['manifest']['releaseId'] and size is not None
+                        else None
+                    ),
+                })
+        out['packages'] = packages
+        if verify_zip:
+            pkg_rel = str(remote.get('package') or '').replace('\\', '/').strip()
+            package_path = aktif_root.joinpath(*pkg_rel.split('/')) if pkg_rel else None
+            verify = {
+                'packagePath': str(package_path) if package_path else '',
+                'exists': bool(package_path and package_path.is_file()),
+                'ok': False,
+                'error': '',
+                'sha256': '',
+                'sizeBytes': None,
+            }
+            if package_path is None or not package_path.is_file():
+                verify['error'] = 'Aktif ZIP bulunamadı' + (f': {package_path}' if package_path else '')
+            else:
+                size = package_path.stat().st_size
+                verify['sizeBytes'] = size
+                expected = remote.get('size_bytes')
+                if type(expected) is int and size != expected:
+                    verify['error'] = f'ZIP boyutu uyuşmuyor (dosya={size}, manifest={expected})'
+                else:
+                    try:
+                        import otomatik_guncelleyici as _ug
+                        digest = _ug.sha256(package_path)
+                        verify['sha256'] = digest
+                        if out['manifest']['sha256'] and digest != out['manifest']['sha256']:
+                            verify['error'] = (
+                                f'ZIP SHA-256 uyuşmuyor (dosya={digest[:12]}…, '
+                                f'manifest={out["manifest"]["sha256"][:12]}…)'
+                            )
+                        else:
+                            verify['ok'] = True
+                    except Exception as exc:
+                        verify['error'] = f'ZIP doğrulanamadı: {exc}'
+            out['verify'] = verify
+        return out
+    except PermissionError:
+        raise
+    except Exception as exc:
         out['error'] = str(exc)
         return out
 
@@ -6155,7 +6320,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
         if route == '/api/package-update/status':
             try:
                 q=urllib.parse.parse_qs(parsed.query)
@@ -6163,6 +6328,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({'ok':True,**package_update_status(write_marker=write_marker)})
             except Exception as exc:
                 return self._send_json({'ok':False,'error':str(exc)},500)
+        if route == '/api/data-center/aktif-admin':
+            try:
+                if not aktif_admin_allowed():
+                    return self._send_json({
+                        'ok': False,
+                        'code': 'AD_ADMIN_REQUIRED',
+                        'error': 'Aktif paket paneli yalnız yönetici hesabına açıktır.',
+                    }, 403)
+                q = urllib.parse.parse_qs(parsed.query)
+                verify = str((q.get('verify') or ['0'])[0]).strip().lower() in ('1', 'true', 'yes')
+                return self._send_json({'ok': True, **aktif_admin_snapshot(verify_zip=verify)})
+            except PermissionError as exc:
+                return self._send_json({'ok': False, 'code': 'AD_ADMIN_REQUIRED', 'error': str(exc)}, 403)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 500)
         if route == '/api/engine-status':
             try:
                 return self._send_json({'ok':True,'dataEngine':_engine_snapshot()})

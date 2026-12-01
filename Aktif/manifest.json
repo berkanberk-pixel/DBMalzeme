@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-119b827144754df8",
-  "package": "Paketler/talep-119b827144754df8/TalepKontrol.zip",
-  "sha256": "c3e29d90eccb4457bf3542e0253bdd79e4b48d07a3b9efe4b07cf66486db3525",
-  "size_bytes": 56816515,
-  "published_utc": "2026-12-01T11:09:59.570959+00:00",
-  "notes": "v1.0.4-close-warn-a2: app close confirm + in-flight closing overlay"
+  "release_id": "talep-78bfa7038df39740",
+  "package": "Paketler/talep-78bfa7038df39740/TalepKontrol.zip",
+  "sha256": "8611d8d131fe34458305ba8ffc8265b311d272f8f7a5ac13e0ceb54a4a97d7f9",
+  "size_bytes": 56820838,
+  "published_utc": "2026-12-01T11:12:56.400267+00:00",
+  "notes": "v1.0.4-aktif-admin-b: Veri Merkezi role-gated Aktif admin panel"
 }

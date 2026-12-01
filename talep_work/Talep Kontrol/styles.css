@@ -1292,6 +1292,14 @@ body.ui-reference-20260928 .app-menu-button{display:none !important}
 .app-close-busy-list{list-style:none;margin:4px 0 0;padding:0;width:100%;text-align:left;max-height:140px;overflow:auto}
 .app-close-busy-list li{padding:6px 10px;margin:0 0 4px;border-radius:8px;background:#f4f7fb;border:1px solid #e3ecf7;font-size:12px;color:#24385a}
 .app-close-overlay-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}
+.dc-aktif-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:14px}
+.dc-aktif-card{padding:12px 14px;border-radius:12px;border:1px solid #dbe6f5;background:#f7fafc;display:grid;gap:4px}
+.dc-aktif-card span{font-size:11px;color:#6a809c;text-transform:uppercase;letter-spacing:.04em}
+.dc-aktif-card strong{font-size:14px;color:#17356b;word-break:break-word}
+.dc-aktif-card small{font-size:12px;color:#556987;word-break:break-word}
+.dc-aktif-copy-steps{margin:8px 0 0;padding-left:1.2rem;color:#334e73;line-height:1.5}
+.dc-aktif-copy-steps li{margin:0 0 6px}
+.dc-tab.dc-tab-admin:not([hidden]){border-color:#c9daf0}
 .toast-stack{position:fixed;right:22px;bottom:20px;z-index:1200;display:flex;flex-direction:column;gap:10px;align-items:flex-end;max-width:min(420px,calc(100vw - 24px))}
 .toast-card{position:relative;display:grid;grid-template-columns:38px 1fr 18px;gap:12px;align-items:start;min-width:320px;max-width:min(420px,calc(100vw - 24px));padding:14px 16px 16px;border-radius:16px;border:1px solid #dbe6f5;background:rgba(255,255,255,.96);box-shadow:0 18px 45px rgba(19,40,76,.16);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);opacity:0;transform:translateY(20px) scale(.98);transition:transform .25s ease,opacity .25s ease,box-shadow .25s ease;overflow:hidden}
 .toast-card.show{opacity:1;transform:translateY(0) scale(1)}
