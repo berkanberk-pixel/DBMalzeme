@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## UPD-002 — 2026-12-01 — Güncelleme uyarısı sonsuz döngü
+
+- Halit: yeniden açışta hâlâ «Ağda yeni Aktif paket var… kapatıp açın».
+- Kök neden: oturum içi status yalnız `son_kurulum.json` SHA bakıyordu; bozuk/eksik UNC ZIP veya başarısız kurulum yine `guncelleme_hazir` toast’una düşüyordu. Kurulu `config.release_id` == Aktif iken receipt stale kalabiliyordu.
+- Düzeltme: kurulu release ile heal; ZIP SHA/boyut doğrulama → `paket_bozuk`; servis kapatma retry; banner gerçek hata; marker temizliği.
+- Aktif: `talep-27c16330bd79b236` (sha256 `b009e37804dbd9c5591c345dee4924964ab25502d5658b0914f06e44037c4512`).
+- Test: `tests.test_otomatik_guncelleyici` 9 OK.
+
 ## CON-001 — 2026-12-01 — Aylık Tüketim «Birim Belirsiz» (MB51 UOM)
 
 - Halit: Operasyon Aylık Tüketim (2026) tüm aylarda miktar + «Birim Belirsiz».

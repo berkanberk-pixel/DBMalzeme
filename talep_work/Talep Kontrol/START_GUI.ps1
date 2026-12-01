@@ -541,12 +541,28 @@ try {
         $updateTimer.Stop()
         try {
             $result='kontrol_basarisiz'
-            if ($script:updateCheck.Process.ExitCode -eq 0 -and (Test-Path -LiteralPath $script:updateCheck.Status -PathType Leaf)) {
-                $result=(Get-Content -LiteralPath $script:updateCheck.Status -Raw -Encoding UTF8 | ConvertFrom-Json).result
+            $st=$null
+            if (Test-Path -LiteralPath $script:updateCheck.Status -PathType Leaf) {
+                try { $st = Get-Content -LiteralPath $script:updateCheck.Status -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $st=$null }
+            }
+            if ($script:updateCheck.Process.ExitCode -eq 0 -and $st -and $st.result) {
+                $result=[string]$st.result
+            } elseif ($st -and $st.result) {
+                $result=[string]$st.result
             }
             # Periodic checks: only notify when action is needed / failed (not every "guncel").
-            if ($result -in @('guncelleme_hazir','yayin_yok','servis_acik','kontrol_basarisiz','guncellendi')) {
-                Show-TalepUpdateResult $result
+            if ($result -in @('guncelleme_hazir','paket_bozuk','yayin_yok','servis_acik','kontrol_basarisiz','guncellendi')) {
+                if ($st -and ($st.error -or $st.remoteReleaseId -or $st.result)) {
+                    $payload = (@{
+                        result=[string]$result
+                        error=[string]$st.error
+                        remoteReleaseId=[string]$st.remoteReleaseId
+                        localReleaseId=[string]$st.localReleaseId
+                    } | ConvertTo-Json -Compress)
+                    [void]$script:web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('talep-update-result',{detail:$payload}));")
+                } else {
+                    Show-TalepUpdateResult $result
+                }
             }
         } catch {
             try { Show-TalepUpdateResult 'kontrol_basarisiz' } catch {}
@@ -596,7 +612,17 @@ try {
             $window.Invalidate($true)
             $window.Activate()
             try {
-                if ($env:TALEP_UPDATE_RESULT) { Show-TalepUpdateResult $env:TALEP_UPDATE_RESULT }
+                if ($env:TALEP_UPDATE_RESULT) {
+                    if ($env:TALEP_UPDATE_ERROR -or $env:TALEP_UPDATE_RESULT -in @('paket_bozuk','kontrol_basarisiz','guncelleme_hazir','servis_acik')) {
+                        $launchPayload = (@{
+                            result=[string]$env:TALEP_UPDATE_RESULT
+                            error=[string]$env:TALEP_UPDATE_ERROR
+                        } | ConvertTo-Json -Compress)
+                        [void]$script:web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('talep-update-result',{detail:$launchPayload}));")
+                    } else {
+                        Show-TalepUpdateResult $env:TALEP_UPDATE_RESULT
+                    }
+                }
                 if ($BackgroundUpdatePlan) {
                     $script:BackgroundUpdatePlan = $BackgroundUpdatePlan
                     $script:StartTalepBgUpdateCheck = {

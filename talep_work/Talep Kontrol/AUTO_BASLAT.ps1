@@ -87,17 +87,39 @@ try {
                 $process = $null
                 try {
                     Log 'Merkezi Aktif paketi kontrol edilip gerekiyorsa kuruluyor…'
-                    $process = Start-Process -FilePath $python -ArgumentList $args -WorkingDirectory $WorkDir `
-                        -WindowStyle Hidden -Wait -PassThru
-                    if ($process.ExitCode -eq 0 -and (Test-Path -LiteralPath $statusFile -PathType Leaf)) {
-                        $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                        if ($status.result -in @('guncellendi','guncel','yayin_yok','servis_acik','guncelleme_hazir','kontrol_basarisiz')) {
-                            $env:TALEP_UPDATE_RESULT = [string]$status.result
+                    $attempt = 0
+                    do {
+                        $attempt++
+                        if ($process) { try { $process.Dispose() } catch {}; $process = $null }
+                        Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
+                        $process = Start-Process -FilePath $python -ArgumentList $args -WorkingDirectory $WorkDir `
+                            -WindowStyle Hidden -Wait -PassThru
+                        $result = 'kontrol_basarisiz'
+                        $errText = ''
+                        if ($process.ExitCode -eq 0 -and (Test-Path -LiteralPath $statusFile -PathType Leaf)) {
+                            $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                            $result = [string]$status.result
+                            if ($status.error) { $errText = [string]$status.error }
+                        } elseif ($process -and $process.ExitCode -ne 0) {
+                            if (Test-Path -LiteralPath $statusFile -PathType Leaf) {
+                                try {
+                                    $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                                    if ($status.error) { $errText = [string]$status.error }
+                                    if ($status.result) { $result = [string]$status.result }
+                                } catch {}
+                            }
+                            Log ('Guncelleyici cikis kodu: '+$process.ExitCode+$(if($errText){' | '+$errText}else{''}))
                         }
-                    } elseif ($process -and $process.ExitCode -ne 0) {
-                        $env:TALEP_UPDATE_RESULT = 'kontrol_basarisiz'
-                        Log ('Guncelleyici cikis kodu: '+$process.ExitCode)
-                    }
+                        if ($result -in @('guncellendi','guncel','yayin_yok','servis_acik','guncelleme_hazir','kontrol_basarisiz','paket_bozuk')) {
+                            $env:TALEP_UPDATE_RESULT = $result
+                        }
+                        if ($errText) { $env:TALEP_UPDATE_ERROR = $errText }
+                        # One retry when a leftover local service blocked the swap.
+                        if ($result -eq 'servis_acik' -and $attempt -lt 2) {
+                            Log 'servis_acik — kısa bekleyip kurulum yeniden denenecek…'
+                            Start-Sleep -Seconds 2
+                        } else { break }
+                    } while ($attempt -lt 2)
                 } finally {
                     if ($process) { $process.Dispose() }
                     Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue

@@ -243,18 +243,25 @@ def talep_service_on_port(port: int) -> bool:
     return isinstance(data, dict) and data.get("app") == PRODUCT
 
 
-def stop_stale_local_services(logfile: pathlib.Path | None = None) -> int:
+def stop_stale_local_services(logfile: pathlib.Path | None = None, *, rounds: int = 3) -> int:
     """Ask leftover Talep Kontrol listeners to shut down before package swap."""
     stopped = 0
-    for port in LOCAL_PORTS:
-        if not talep_service_on_port(port):
-            continue
-        _http_json(f"http://127.0.0.1:{port}/api/shutdown", method="POST", timeout=1.5)
-        stopped += 1
-        if logfile is not None:
-            log(logfile, f"Eski yerel hizmet kapatma istendi: port {port}")
-    if stopped:
-        time.sleep(0.8)
+    for round_no in range(max(1, int(rounds))):
+        round_hits = 0
+        for port in LOCAL_PORTS:
+            if not talep_service_on_port(port):
+                continue
+            _http_json(f"http://127.0.0.1:{port}/api/shutdown", method="POST", timeout=1.5)
+            round_hits += 1
+            stopped += 1
+            if logfile is not None:
+                log(logfile, f"Eski yerel hizmet kapatma istendi: port {port} (tur {round_no + 1})")
+        if round_hits:
+            time.sleep(0.9)
+        elif not other_service_running():
+            break
+        else:
+            time.sleep(0.5)
     return stopped
 
 
@@ -268,25 +275,69 @@ def other_service_running() -> bool:
     return False
 
 
+def installed_release_id(target: pathlib.Path) -> str:
+    """Release id baked into the installed config.json (authoritative for local bits)."""
+    cfg_path = pathlib.Path(target) / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, TypeError):
+        return ""
+    return str(cfg.get("release_id") or "").strip()
+
+
 def local_is_current(receipt: dict, manifest: dict, target: pathlib.Path) -> bool:
     if not target.is_dir():
         return False
+    remote_release = str(manifest.get("release_id") or "").strip()
+    installed = installed_release_id(target)
+    # Prefer live install identity over a possibly stale son_kurulum.json.
+    if remote_release and installed:
+        return remote_release == installed
     if receipt.get("sha256") != manifest.get("sha256"):
         return False
-    remote_release = str(manifest.get("release_id") or "")
-    local_release = str(receipt.get("release_id") or "")
+    local_release = str(receipt.get("release_id") or "").strip()
     if remote_release and local_release and remote_release != local_release:
         return False
-    return True
+    return bool(receipt.get("sha256")) and receipt.get("sha256") == manifest.get("sha256")
+
+
+def verify_package_file(manifest: dict, package: pathlib.Path) -> str:
+    """Empty string if OK; otherwise a Turkish reason (SHA/path/size)."""
+    if not package.is_file():
+        return f"Aktif ZIP bulunamadı: {package}"
+    size = package.stat().st_size
+    expected = manifest.get("size_bytes")
+    if size != expected:
+        return f"ZIP boyutu uyuşmuyor (dosya={size}, manifest={expected}): {package}"
+    digest = sha256(package)
+    if digest != manifest.get("sha256"):
+        return (
+            f"ZIP SHA-256 uyuşmuyor (dosya={digest[:12]}…, "
+            f"manifest={str(manifest.get('sha256') or '')[:12]}…): {package}"
+        )
+    return ""
+
+
+def heal_receipt(receipt: pathlib.Path, manifest: dict, target: pathlib.Path) -> None:
+    write_receipt(receipt, {
+        "product": PRODUCT,
+        "sha256": manifest.get("sha256"),
+        "release_id": str(manifest.get("release_id") or ""),
+        "installed_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "install_dir": str(target),
+        "healed": True,
+        "previous_install_backup": None,
+    })
 
 
 def run(share: pathlib.Path, target: pathlib.Path, userdata: pathlib.Path, *, check_only=False) -> str:
-    """Return one of: guncel, guncellendi, guncelleme_hazir, yayin_yok, servis_acik.
+    """Return one of: guncel, guncellendi, guncelleme_hazir, paket_bozuk, yayin_yok, servis_acik.
 
-    On error raise. Caller logs and continues with existing installation.
+    On unexpected error raise. Caller logs and continues with existing installation.
     """
     logfile = userdata / "Guncelleme" / "guncelleme.log"
     receipt = userdata / "Guncelleme" / "son_kurulum.json"
+    marker = userdata / "Guncelleme" / "paket_kontrolu.json"
     with locked(userdata / "Guncelleme" / "islem.lock"):
         root = resolve_share_root(share)
         manifest_path = root / "Aktif" / "manifest.json"
@@ -298,15 +349,34 @@ def run(share: pathlib.Path, target: pathlib.Path, userdata: pathlib.Path, *, ch
             local = json.loads(receipt.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             local = {}
+        remote_release = str(manifest.get("release_id") or "").strip()
+        installed = installed_release_id(target)
         if local_is_current(local, manifest, target):
+            # Keep son_kurulum.json aligned with Aktif so mid-session status stays quiet.
+            if (local.get("sha256") != manifest.get("sha256")
+                    or str(local.get("release_id") or "") != remote_release):
+                heal_receipt(receipt, manifest, target)
+                log(logfile, "Kurulu surum Aktif ile ayni; son_kurulum.json senkronlandi.")
+            marker.unlink(missing_ok=True)
             return "guncel"
-        if not package.is_file() or package.stat().st_size != manifest["size_bytes"]:
-            raise RuntimeError("Aktif yayin paketi eksik veya boyutu uyusmuyor.")
+        pkg_error = verify_package_file(manifest, package)
+        if pkg_error:
+            log(logfile, "UYARI: " + pkg_error)
+            if check_only:
+                write_receipt(marker, {
+                    "result": "paket_bozuk",
+                    "error": pkg_error,
+                    "remoteReleaseId": remote_release,
+                    "remoteSha256": manifest.get("sha256"),
+                    "checked_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                })
+                return "paket_bozuk"
+            raise RuntimeError(pkg_error)
         if check_only:
             return "guncelleme_hazir"
         # Leftover ports from a previous crash would otherwise defer forever.
         if other_service_running():
-            stop_stale_local_services(logfile)
+            stop_stale_local_services(logfile, rounds=4)
         if other_service_running():
             log(logfile, "Yerel uygulama hizmeti acik; guncelleme sonraki acilisa ertelendi.")
             return "servis_acik"
@@ -316,10 +386,12 @@ def run(share: pathlib.Path, target: pathlib.Path, userdata: pathlib.Path, *, ch
         archive = parent / (".TalepKontrol-paket-" + uuid.uuid4().hex + ".zip")
         backup = None
         try:
-            log(logfile, "Onayli yayinin kopyasi aliniyor: " + str(manifest.get("release_id", "")))
+            log(logfile, "Onayli yayinin kopyasi aliniyor: " + remote_release
+                + (f" (kurulu={installed or 'yok'})" if installed != remote_release else ""))
             shutil.copyfile(package, archive)
-            if archive.stat().st_size != manifest["size_bytes"] or sha256(archive) != manifest["sha256"]:
-                raise RuntimeError("ZIP ozeti veya boyutu yayin kaydiyla eslesmiyor.")
+            copy_err = verify_package_file(manifest, archive)
+            if copy_err:
+                raise RuntimeError("Kopya " + copy_err)
             stage.mkdir(parents=True)
             unpack(archive, stage)
             if target.is_dir():
@@ -334,10 +406,11 @@ def run(share: pathlib.Path, target: pathlib.Path, userdata: pathlib.Path, *, ch
                 raise
             write_receipt(receipt, {
                 "product": PRODUCT, "sha256": manifest["sha256"],
-                "release_id": str(manifest.get("release_id", "")),
+                "release_id": remote_release,
                 "installed_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
                 "install_dir": str(target), "previous_install_backup": str(backup) if backup else None,
             })
+            marker.unlink(missing_ok=True)
             log(logfile, "Yerel Talep Kontrol paketi dogrulandi ve guncellendi.")
             return "guncellendi"
         finally:
@@ -357,19 +430,30 @@ def main() -> int:
     logfile = args.user_data / "Guncelleme" / "guncelleme.log"
     try:
         result = run(args.share_root, args.install_dir, args.user_data, check_only=args.check_only)
+        payload = {
+            "result": result,
+            "checked_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "checkOnly": bool(args.check_only),
+        }
         if args.check_only:
-            write_receipt(logfile.with_name("paket_kontrolu.json"), {"result": result, "checked_utc": dt.datetime.now(dt.timezone.utc).isoformat()})
+            write_receipt(logfile.with_name("paket_kontrolu.json"), payload)
         log(logfile, "SONUC: " + result)
         if args.status_file is not None:
-            write_receipt(args.status_file, {"result": result})
+            write_receipt(args.status_file, payload)
         return 0
     except Exception as e:
         try:
             log(logfile, "UYARI: " + str(e))
+            payload = {
+                "result": "kontrol_basarisiz",
+                "error": str(e),
+                "checked_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "checkOnly": bool(args.check_only),
+            }
             if args.check_only:
-                write_receipt(logfile.with_name("paket_kontrolu.json"), {"result": "kontrol_basarisiz", "error": str(e)})
+                write_receipt(logfile.with_name("paket_kontrolu.json"), payload)
             if args.status_file is not None:
-                write_receipt(args.status_file, {"result": "kontrol_basarisiz", "error": str(e)})
+                write_receipt(args.status_file, payload)
         except OSError:
             pass
         return 2

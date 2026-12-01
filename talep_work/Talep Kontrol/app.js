@@ -44,30 +44,59 @@ function toast(msg,type='auto',duration=4200,titleOverride=''){
   card.addEventListener('mouseenter',()=>clearTimeout(card._timer));
   card.addEventListener('mouseleave',()=>card._timer=setTimeout(close,1800));
 }
-window.addEventListener('talep-update-result', event=>{
+let lastPackageUpdateToastKey='';
+function packageUpdateToastMessage(detail,extra={}){
+  const remote=extra.remoteReleaseId||extra.remote||'';
+  const local=extra.localReleaseId||extra.local||'';
+  const err=String(extra.error||extra.message||'').trim();
   const outcomes={
-    guncellendi:['Talep Kontrol güncellendi.','success'],
-    guncel:['Talep Kontrol zaten güncel.','info'],
-    guncelleme_hazir:['Ağda yeni Aktif paket var. Uygulamayı kapatıp yeniden açın; paket bu açılışta kurulur.','warn'],
+    guncellendi:['Talep Kontrol güncellendi'+(remote?` (${remote}).`:'.'),'success'],
+    guncel:['Talep Kontrol zaten güncel'+(remote?` (${remote}).`:'.'),'info'],
+    guncelleme_hazir:[
+      'Ağda yeni Aktif paket var'+(remote&&local?` (yerel ${local} → ağ ${remote})`:(remote?` (${remote})`:''))+
+      '. Uygulamayı tamamen kapatıp yeniden açın; paket açılışta kurulur.','warn'],
+    paket_bozuk:[
+      'Ağ Aktif paketi bozuk veya eksik; kurulum yapılamaz. '+
+      (err||'manifest SHA/boyut ile ZIP eşleşmiyor. UNC Aktif kopyasını kontrol edin.'),
+      'error'],
     yayin_yok:['Merkezi yayın bulunamadı veya ağ paylaşımına erişilemedi. Yerel kurulum açıldı.','warn'],
-    servis_acik:['Başka bir oturum/hizmet açık. Güncelleme ertelendi; uygulamayı tamamen kapatıp yeniden açın.','warn'],
-    kontrol_basarisiz:['Güncelleme kontrolü tamamlanamadı. Yerel kurulum açıldı.','warn'],
+    servis_acik:['Başka bir oturum/hizmet hâlâ açık (port 8765–8769). Güncelleme ertelendi; tüm Talep Kontrol pencerelerini kapatıp yeniden açın.','warn'],
+    kontrol_basarisiz:['Güncelleme kurulamadı: '+(err||'ayrıntı için %LOCALAPPDATA%\\TalepKontrol\\Guncelleme\\guncelleme.log'),'error'],
     otomatik_kapali:['Otomatik güncelleme kapalı.','info'],
-    yerel_baslatma:['Yerel açılışta güncelleme kontrolü yapılmadı.','info']
+    yerel_baslatma:['Bu kopya kurulu yol değil; otomatik paket kurulumu atlandı (%LOCALAPPDATA%\\Programs\\TalepKontrol).','warn']
   };
-  if(!Object.hasOwn(outcomes,event.detail))return;
-  const [message,tone]=outcomes[event.detail];
-  toast(message,tone,tone==='warn'?9000:6500,'Güncelleme durumu');
+  return outcomes[detail]||null;
+}
+window.addEventListener('talep-update-result', event=>{
+  const detail=typeof event.detail==='string'?event.detail:(event.detail&&event.detail.result)||'';
+  const extra=typeof event.detail==='object'&&event.detail?event.detail:{};
+  const mapped=packageUpdateToastMessage(detail,extra);
+  if(!mapped)return;
+  const [message,tone]=mapped;
+  const key=detail+'|'+message;
+  if(key===lastPackageUpdateToastKey && tone!=='success')return;
+  lastPackageUpdateToastKey=key;
+  toast(message,tone,tone==='warn'||tone==='error'?11000:6500,'Güncelleme durumu');
 });
 let packageUpdateWatchTimer=null;
 async function checkPackageUpdateStatus({mark=true,quiet=false}={}){
   try{
     const data=await fetchApiJson('/api/package-update/status?mark='+(mark?'1':'0')+'&ts='+Date.now(),{},12000);
     if(!data||!data.ok)return data;
-    if(data.updateAvailable){
-      window.dispatchEvent(new CustomEvent('talep-update-result',{detail:'guncelleme_hazir'}));
-    }else if(!quiet && data.reason==='guncel'){
-      /* periodic quiet checks stay silent when already current */
+    if(data.reason==='guncel'){
+      lastPackageUpdateToastKey='guncel|'+(data.remoteReleaseId||'');
+      return data;
+    }
+    if(data.reason==='paket_bozuk' || data.reason==='kontrol_basarisiz'){
+      window.dispatchEvent(new CustomEvent('talep-update-result',{detail:{
+        result:data.reason,error:data.error||'',remoteReleaseId:data.remoteReleaseId||'',
+        localReleaseId:data.localReleaseId||''}}));
+      return data;
+    }
+    if(data.updateAvailable && data.reason==='guncelleme_hazir'){
+      window.dispatchEvent(new CustomEvent('talep-update-result',{detail:{
+        result:'guncelleme_hazir',remoteReleaseId:data.remoteReleaseId||'',
+        localReleaseId:data.localReleaseId||''}}));
     }
     return data;
   }catch(e){
@@ -78,7 +107,8 @@ async function checkPackageUpdateStatus({mark=true,quiet=false}={}){
 function startPackageUpdateWatch(){
   if(packageUpdateWatchTimer)return;
   // Mid-session: detect network Aktif changes; apply still happens on next cold launch.
-  checkPackageUpdateStatus({mark:true,quiet:true});
+  // Skip immediate toast spam right after launch result (START_GUI already notified).
+  setTimeout(()=>checkPackageUpdateStatus({mark:true,quiet:true}),15000);
   packageUpdateWatchTimer=setInterval(()=>checkPackageUpdateStatus({mark:true,quiet:true}),10*60*1000);
 }
 
