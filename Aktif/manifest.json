@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-6bda173f09838840",
-  "package": "Paketler/talep-6bda173f09838840/TalepKontrol.zip",
-  "sha256": "5c93170c22b403a48b2dc2f5236c14187c43b4abbfef8ccdfb367b2d0c553f83",
-  "size_bytes": 56830891,
-  "published_utc": "2026-12-01T12:10:01.385496+00:00",
-  "notes": "v1.0.4-mb51-tekrar: MUTABIK kesin sonrası gereksiz Tekrar COMMITTED durduruldu"
+  "release_id": "talep-b3073d428a6f2434",
+  "package": "Paketler/talep-b3073d428a6f2434/TalepKontrol.zip",
+  "sha256": "c55834cda0a6c62930ab47e4941b0852a8198b143ddeab1e35d4102b068d50cc",
+  "size_bytes": 56831955,
+  "published_utc": "2026-12-01T14:13:17.642955+00:00",
+  "notes": "v1.0.4-f010: Mevcut Kalan = Keşif − MB51 fiili − diğer bekleyen onay (talep öncesi)"
 }

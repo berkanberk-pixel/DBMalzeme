@@ -180,10 +180,14 @@ def evaluate(request, ledger, source, coverage, reconcile):
         pending = max(qty - actual, balances.number(0))
         price = balances.number(fact.get('unitPrice'))
         item = {'requestedQty': float(qty), 'actualQty': float(actual), 'requestPendingQty': float(pending),
-                'uom': group['uom'], 'unitPrice': float(price), 'projects': {}}
+                'uom': group['uom'], 'unitPrice': float(price), 'projects': {},
+                'discoveryPlanned': None if fact.get('discoveryPlanned') is None else float(fact['discoveryPlanned']),
+                'discoveryGiven': None if fact.get('discoveryGiven') is None else float(fact['discoveryGiven'])}
         if not fact.get('discoveryExempt'):
             if fact.get('discoveryRemaining') is None:
                 raise balances.BalanceError(code + ': keşif kalan miktarı eksik; sıfır varsayılmadı.')
+            # discoveryRemaining already = Keşif − MB51 fiili (capacity_source_facts).
+            # project_capacity then subtracts other pending approvals only.
             cap = balances.project_capacity(fact.get('discoveryRemaining'), ledger.get('items', []),
                  material=code, unit=group['uom'], target=target, exclude_reservation=reservation,
                  source_coverage_verified=True)

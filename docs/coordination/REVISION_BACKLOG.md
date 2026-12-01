@@ -85,13 +85,17 @@ Gözlem: SAFE temizleme açık CRITICAL/WARNING kayıtları koruyor; CLEARED sak
 
 Kabul koşulu: Temizlenen kayıtlar geçmişte bulunabilmeli, derin bağlantı/audit korunmalı; temizleme kapsamı açık olmalı. Mevcut SAFE politikası bağlayıcı yeni kullanıcı kararı değildir.
 
-## F-010 — İş kuralı — Açık karar / fark doğrulandı
+## F-010 — İş kuralı — Formül onaylandı / uygulama PR'da
 
-Dosyalar/akış: `CURRENT_RULES.json ve önceki harici FIX13 teslimi`.
+Dosyalar/akış: `capacity_source_facts.py`, `mb51_reconciliation.depot_discovery_issued`, `capacity_projection.py`, `app.js`, `CURRENT_RULES.json`.
 
-Gözlem: 19 alan farkı; kaynak verilen/kalan sütunlarından MB51 fiili+taahhüt hesabına geçilmiş. Karar sonuçları değişebilir.
+Gözlem (eski): 19 alan farkı; kaynak verilen/kalan okunmuyordu, MB51 fiili kapasite kalanına yansımıyordu.
 
-Kabul koşulu: Son kullanıcı iş bağlamı doğrulanmalı; seçilen formül sürümlenmeli ve aynı veride önce/sonra karar farkları açıklanmalı. Otomatik geri alma veya yeni formülü onaylama yapılmamalı.
+Kullanıcı kararı (2026-12-01): MB51 gerçekleşenleri bakiyeden düşülsün — `Kalan = Keşif − MB51 fiili − diğer bekleyen onay`; Mevcut Kalan talep-öncesi semantiği korunur.
+
+Uygulama: `discoveryRemaining = planned − depot_discovery_issued`; evaluate diğer pending'i düşer; UI `given`/`remaining` kapasite yanıtından. Tesis çoklu projede PYP yok → fiili malzeme toplamına; tek projede projeye yazılır.
+
+Kabul koşulu: Birim testleri + Kontrol Et sonrası Mevcut Kalan / Daha Önce Verilen; UNC Aktif kopyası sonrası canlı doğrulama. Merge bu kaydı kapatmaz — PR incelemesi gerekir.
 
 ## F-011 — Test — Windows test sorunları
 

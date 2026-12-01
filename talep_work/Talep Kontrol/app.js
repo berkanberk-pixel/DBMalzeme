@@ -1439,7 +1439,13 @@ function buildContextFromRows(rows,{mode='reservation',referenceNo='',sourceUY='
     for(const m of mats){
       const pm=capacity.materials[m.materialCode];
       if(pm&&pm.actualQty>pm.requestedQty)ctx.errors.push(`${m.materialCode}: MB51 net fiili miktarı ${fmtNum(pm.actualQty)} ${m.uom}, onaylanacak ${fmtNum(pm.requestedQty)} ${m.uom} miktarını aşıyor. Onay miktarı fiili miktarın altına indirilemez.`);
-      if(pm&&m.kesif?.found&&pm.available!=null){m.kesif={...m.kesif,sourceRemaining:m.kesif.remaining,remaining:pm.available,pendingDeduction:pm.pendingDeduction};}
+      if(pm&&m.kesif?.found&&pm.available!=null){
+        // F-010: available = Keşif − MB51 fiili − diğer bekleyen; talep ayrıca afterRequest'te.
+        const next={...m.kesif,sourceRemaining:m.kesif.remaining,remaining:pm.available,pendingDeduction:pm.pendingDeduction};
+        if(pm.discoveryGiven!=null)next.given=num(pm.discoveryGiven);
+        if(pm.discoveryPlanned!=null){next.planned=num(pm.discoveryPlanned);next.metric=num(pm.discoveryPlanned)}
+        m.kesif=next;
+      }
     }
   }
   ctx.exemptionSummary={guaranteeExemptCount,discoveryExemptCount,totalMaterials:mats.length};
