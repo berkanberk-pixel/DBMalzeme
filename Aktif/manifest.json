@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-27c16330bd79b236",
-  "package": "Paketler/talep-27c16330bd79b236/TalepKontrol.zip",
-  "sha256": "b009e37804dbd9c5591c345dee4924964ab25502d5658b0914f06e44037c4512",
-  "size_bytes": 56809527,
-  "published_utc": "2026-12-01T10:51:38.756106+00:00",
-  "notes": "v1.0.4-guncelleme-dongusu: update banner loop fix + paket_bozuk"
+  "release_id": "talep-d26814d27457e07d",
+  "package": "Paketler/talep-d26814d27457e07d/TalepKontrol.zip",
+  "sha256": "8fb41a564a910017732089745506160b19c1d5be8087d023dee9fcd29900d0ff",
+  "size_bytes": 56814209,
+  "published_utc": "2026-12-01T11:06:55.862071+00:00",
+  "notes": "v1.0.4-banner-guncelle-restart: dilim A clickable banner Durum/Güncelle&restart/Sonra"
 }

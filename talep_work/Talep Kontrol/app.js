@@ -45,6 +45,7 @@ function toast(msg,type='auto',duration=4200,titleOverride=''){
   card.addEventListener('mouseleave',()=>card._timer=setTimeout(close,1800));
 }
 let lastPackageUpdateToastKey='';
+let packageUpdateState={status:null,open:false,applying:false};
 function packageUpdateToastMessage(detail,extra={}){
   const remote=extra.remoteReleaseId||extra.remote||'';
   const local=extra.localReleaseId||extra.local||'';
@@ -54,18 +55,123 @@ function packageUpdateToastMessage(detail,extra={}){
     guncel:['Talep Kontrol zaten güncel'+(remote?` (${remote}).`:'.'),'info'],
     guncelleme_hazir:[
       'Ağda yeni Aktif paket var'+(remote&&local?` (yerel ${local} → ağ ${remote})`:(remote?` (${remote})`:''))+
-      '. Uygulamayı tamamen kapatıp yeniden açın; paket açılışta kurulur.','warn'],
+      '. Tıklayın: Durum · Güncelle & yeniden başlat · Sonra.','warn'],
     paket_bozuk:[
       'Ağ Aktif paketi bozuk veya eksik; kurulum yapılamaz. '+
-      (err||'manifest SHA/boyut ile ZIP eşleşmiyor. UNC Aktif kopyasını kontrol edin.'),
+      (err||'manifest SHA/boyut ile ZIP eşleşmiyor. UNC Aktif kopyasını kontrol edin.')+
+      ' Ayrıntı için tıklayın.',
       'error'],
     yayin_yok:['Merkezi yayın bulunamadı veya ağ paylaşımına erişilemedi. Yerel kurulum açıldı.','warn'],
-    servis_acik:['Başka bir oturum/hizmet hâlâ açık (port 8765–8769). Güncelleme ertelendi; tüm Talep Kontrol pencerelerini kapatıp yeniden açın.','warn'],
+    servis_acik:['Başka bir oturum/hizmet hâlâ açık (port 8765–8769). Güncelleme ertelendi; tüm pencereleri kapatın veya banner’dan yeniden deneyin.','warn'],
     kontrol_basarisiz:['Güncelleme kurulamadı: '+(err||'ayrıntı için %LOCALAPPDATA%\\TalepKontrol\\Guncelleme\\guncelleme.log'),'error'],
     otomatik_kapali:['Otomatik güncelleme kapalı.','info'],
     yerel_baslatma:['Bu kopya kurulu yol değil; otomatik paket kurulumu atlandı (%LOCALAPPDATA%\\Programs\\TalepKontrol).','warn']
   };
   return outcomes[detail]||null;
+}
+function formatPackageUpdateDetail(data){
+  if(!data)return 'Durum alınamadı.';
+  const lines=[
+    'Yerel sürüm : '+(data.localReleaseId||'—'),
+    'Yerel SHA   : '+(data.localSha256?String(data.localSha256).slice(0,16)+'…':'—'),
+    'Ağ sürüm    : '+(data.remoteReleaseId||'—'),
+    'Ağ SHA      : '+(data.remoteSha256?String(data.remoteSha256).slice(0,16)+'…':'—'),
+    'Durum       : '+(data.reason||'—'),
+    'Erişim      : '+(data.reachable?'Aktif paylaşımı okundu':'Aktif paylaşımı yok / erişilemedi'),
+  ];
+  if(data.packagePath)lines.push('Paket yolu  : '+data.packagePath);
+  if(data.updateShare)lines.push('update_share: '+data.updateShare);
+  if(data.error)lines.push('Hata        : '+data.error);
+  if(data.applyOnNextLaunch)lines.push('Not         : Güncelle & yeniden başlat ile bu oturum kapanır, paket kurulur, uygulama açılır.');
+  if(data.reason==='paket_bozuk')lines.push('Not         : UNC’de ZIP’i yeniden kopyalayın; SHA/boyut manifest ile aynı olmalı.');
+  return lines.join('\n');
+}
+function closePackageUpdatePanel(){
+  const modal=$('#packageUpdateModal');
+  if(!modal)return;
+  modal.hidden=true;modal.setAttribute('aria-hidden','true');
+  packageUpdateState.open=false;
+}
+function setPackageUpdateApplyEnabled(ok){
+  const btn=$('#packageUpdateApply');
+  if(!btn)return;
+  btn.disabled=!ok || packageUpdateState.applying;
+  btn.title=ok?'Kurulumu uygular ve uygulamayı yeniden başlatır':'Şu an uygulanabilir güncelleme yok veya paket bozuk';
+}
+async function refreshPackageUpdatePanel({mark=false}={}){
+  const detailEl=$('#packageUpdateDetail');
+  if(detailEl)detailEl.textContent='Durum yenileniyor…';
+  const data=await checkPackageUpdateStatus({mark,quiet:true,notify:false});
+  packageUpdateState.status=data;
+  if(detailEl)detailEl.textContent=formatPackageUpdateDetail(data);
+  const canApply=!!(data&&data.ok&&data.reason==='guncelleme_hazir'&&data.applyOnNextLaunch!==false&&!data.error);
+  setPackageUpdateApplyEnabled(canApply);
+  return data;
+}
+function openPackageUpdatePanel(seed){
+  const modal=$('#packageUpdateModal');
+  if(!modal)return;
+  packageUpdateState.open=true;
+  modal.hidden=false;modal.setAttribute('aria-hidden','false');
+  if(seed&&typeof seed==='object'){
+    packageUpdateState.status=seed;
+    const detailEl=$('#packageUpdateDetail');
+    if(detailEl)detailEl.textContent=formatPackageUpdateDetail(seed);
+    setPackageUpdateApplyEnabled(seed.reason==='guncelleme_hazir'&&seed.applyOnNextLaunch!==false&&!seed.error);
+  }
+  refreshPackageUpdatePanel({mark:false});
+}
+function toastPackageUpdate(msg,tone,actionable){
+  const stack=$('#toastStack');if(!stack)return;
+  const card=document.createElement('section');
+  card.className=`toast-card ${tone}${actionable?' package-update-actionable':''}`;
+  card.innerHTML=`<div class="toast-icon">${tone==='error'?'✕':tone==='success'?'✓':'!'}</div><div class="toast-copy"><strong>Güncelleme durumu</strong><div>${esc(msg)}</div></div><button type="button" class="toast-close" aria-label="Bildirimi kapat">×</button><div class="toast-progress"></div>`;
+  stack.prepend(card);requestAnimationFrame(()=>card.classList.add('show'));
+  const close=()=>{card.classList.remove('show');card.classList.add('hide');setTimeout(()=>card.remove(),260)};
+  card.querySelector('.toast-close')?.addEventListener('click',e=>{e.stopPropagation();close()});
+  if(actionable){
+    card.addEventListener('click',()=>{close();openPackageUpdatePanel(packageUpdateState.status)});
+    card._timer=setTimeout(close,14000);
+  }else{
+    card._timer=setTimeout(close,tone==='warn'||tone==='error'?11000:6500);
+  }
+  card.addEventListener('mouseenter',()=>clearTimeout(card._timer));
+  card.addEventListener('mouseleave',()=>card._timer=setTimeout(close,actionable?5000:1800));
+}
+async function applyPackageUpdateAndRelaunch(){
+  if(packageUpdateState.applying)return;
+  const data=packageUpdateState.status||await refreshPackageUpdatePanel({mark:false});
+  if(!data||data.reason!=='guncelleme_hazir'){
+    toast('Uygulanacak geçerli güncelleme yok. Önce Durum’a bakın.','warn',7000,'Güncelleme durumu');
+    return;
+  }
+  packageUpdateState.applying=true;
+  setPackageUpdateApplyEnabled(false);
+  const applyBtn=$('#packageUpdateApply');
+  if(applyBtn)applyBtn.textContent='Kuruluyor…';
+  toast('Güncelleme uygulanıyor; uygulama kapanıp yeniden açılacak…','info',8000,'Güncelleme durumu');
+  try{
+    const host=window.chrome&&window.chrome.webview;
+    if(host&&typeof host.postMessage==='function'){
+      host.postMessage({type:'talep-package-apply'});
+      return;
+    }
+    // Fallback (tarayıcı / host yok): servis kapanır; GUI yeniden açılışı host’a bağlıdır.
+    await fetchApiJson('/api/package-update/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},15000);
+    toast('Kurulum arka planda başlatıldı. Host yoksa uygulamayı kısayoldan yeniden açın.','warn',9000,'Güncelleme durumu');
+  }catch(e){
+    packageUpdateState.applying=false;
+    if(applyBtn)applyBtn.textContent='Güncelle & yeniden başlat';
+    setPackageUpdateApplyEnabled(true);
+    toast('Güncelleme başlatılamadı: '+(e.message||e),'error',9000,'Güncelleme durumu');
+  }
+}
+function wirePackageUpdatePanel(){
+  $('#packageUpdateClose')?.addEventListener('click',closePackageUpdatePanel);
+  $('#packageUpdateLater')?.addEventListener('click',closePackageUpdatePanel);
+  $('#packageUpdateRefresh')?.addEventListener('click',()=>refreshPackageUpdatePanel({mark:false}));
+  $('#packageUpdateApply')?.addEventListener('click',applyPackageUpdateAndRelaunch);
+  $('#packageUpdateModal')?.addEventListener('click',e=>{if(e.target===e.currentTarget)closePackageUpdatePanel()});
 }
 window.addEventListener('talep-update-result', event=>{
   const detail=typeof event.detail==='string'?event.detail:(event.detail&&event.detail.result)||'';
@@ -76,13 +182,32 @@ window.addEventListener('talep-update-result', event=>{
   const key=detail+'|'+message;
   if(key===lastPackageUpdateToastKey && tone!=='success')return;
   lastPackageUpdateToastKey=key;
-  toast(message,tone,tone==='warn'||tone==='error'?11000:6500,'Güncelleme durumu');
+  const actionable=detail==='guncelleme_hazir'||detail==='paket_bozuk'||detail==='servis_acik';
+  if(actionable){
+    packageUpdateState.status={
+      ok:true,
+      reason:detail,
+      error:extra.error||'',
+      remoteReleaseId:extra.remoteReleaseId||'',
+      localReleaseId:extra.localReleaseId||'',
+      updateAvailable:detail==='guncelleme_hazir',
+      applyOnNextLaunch:detail==='guncelleme_hazir'
+    };
+    toastPackageUpdate(message,tone,true);
+    if(detail==='guncelleme_hazir' && !packageUpdateState.open){
+      // Keep toast clickable; do not force-steal focus every 10 minutes.
+    }
+  }else{
+    toast(message,tone,tone==='warn'||tone==='error'?11000:6500,'Güncelleme durumu');
+  }
 });
 let packageUpdateWatchTimer=null;
-async function checkPackageUpdateStatus({mark=true,quiet=false}={}){
+async function checkPackageUpdateStatus({mark=true,quiet=false,notify=true}={}){
   try{
     const data=await fetchApiJson('/api/package-update/status?mark='+(mark?'1':'0')+'&ts='+Date.now(),{},12000);
     if(!data||!data.ok)return data;
+    packageUpdateState.status=data;
+    if(!notify)return data;
     if(data.reason==='guncel'){
       lastPackageUpdateToastKey='guncel|'+(data.remoteReleaseId||'');
       return data;
@@ -106,8 +231,8 @@ async function checkPackageUpdateStatus({mark=true,quiet=false}={}){
 }
 function startPackageUpdateWatch(){
   if(packageUpdateWatchTimer)return;
-  // Mid-session: detect network Aktif changes; apply still happens on next cold launch.
-  // Skip immediate toast spam right after launch result (START_GUI already notified).
+  wirePackageUpdatePanel();
+  // Mid-session: detect network Aktif changes; apply via banner (dilim A).
   setTimeout(()=>checkPackageUpdateStatus({mark:true,quiet:true}),15000);
   packageUpdateWatchTimer=setInterval(()=>checkPackageUpdateStatus({mark:true,quiet:true}),10*60*1000);
 }

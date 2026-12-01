@@ -1485,6 +1485,26 @@
     </div>
   </div>
 
+  <div id="packageUpdateModal" class="decision-modal-backdrop package-update-backdrop" hidden aria-hidden="true">
+    <div class="decision-modal-card package-update-card" role="dialog" aria-modal="true" aria-labelledby="packageUpdateTitle">
+      <div class="decision-modal-head">
+        <div>
+          <span class="decision-modal-kicker">GÜNCELLEME</span>
+          <h2 id="packageUpdateTitle">Aktif paket durumu</h2>
+          <p id="packageUpdateSubtitle" class="muted">Ağ yayını ile yerel kurulum karşılaştırması.</p>
+        </div>
+        <button id="packageUpdateClose" class="decision-modal-close" type="button" aria-label="Kapat">×</button>
+      </div>
+      <div class="decision-modal-body">
+        <pre id="packageUpdateDetail" class="package-update-detail" aria-live="polite">Durum yükleniyor…</pre>
+      </div>
+      <div class="decision-modal-foot package-update-actions">
+        <button id="packageUpdateLater" class="btn btn-ghost" type="button">Sonra</button>
+        <button id="packageUpdateRefresh" class="btn btn-ghost" type="button">Durum</button>
+        <button id="packageUpdateApply" class="btn btn-primary" type="button">Güncelle &amp; yeniden başlat</button>
+      </div>
+    </div>
+  </div>
   <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
   <div id="diagConsole" class="diag-console" hidden role="dialog" aria-modal="true" aria-label="Tanı konsolu">
     <div class="diag-console-panel">

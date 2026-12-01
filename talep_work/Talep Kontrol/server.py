@@ -2080,6 +2080,93 @@ def package_update_status(*, write_marker: bool = False):
         return out
 
 
+def package_update_schedule_apply(*, shutdown_callback=None):
+    """Dilim A fallback: host WebView yoksa arka planda shutdown→apply→AUTO_BASLAT.
+
+    Canlı dosya swap yapmaz. Önce durum ``guncelleme_hazir`` olmalı. Asıl yol
+    START_GUI ``talep-package-apply`` postMessage'dır; bu API tarayıcı/host-yok
+    yedekidir. Windows dışı ortamda yalnızca doğrulama + isteğe bağlı shutdown.
+    """
+    status = package_update_status(write_marker=True)
+    if status.get('reason') != 'guncelleme_hazir' or not status.get('updateAvailable'):
+        raise ValueError(
+            'Uygulanacak güncelleme yok (' + str(status.get('reason') or 'bilinmiyor') + ').'
+            + ((' ' + status['error']) if status.get('error') else '')
+        )
+    cfg = load_config()
+    share = str(cfg.get('update_share') or '').strip()
+    share_root = str(Path(share).parent) if share else ''
+    local_appdata = os.environ.get('LOCALAPPDATA') or ''
+    userdata = Path(local_appdata) / 'TalepKontrol' if local_appdata else (APP_DIR.parent / 'TalepKontrol')
+    work = userdata / 'Temp'
+    auto = APP_DIR / 'AUTO_BASLAT.ps1'
+    updater = APP_DIR / 'otomatik_guncelleyici.py'
+    spawned = False
+    helper_path = ''
+    if os.name == 'nt' and share_root and updater.is_file() and auto.is_file():
+        work.mkdir(parents=True, exist_ok=True)
+        helper_path = str(work / ('apply-api-' + uuid.uuid4().hex + '.ps1'))
+        status_file = str(work / ('apply-api-status-' + uuid.uuid4().hex + '.json'))
+        log_path = str(userdata / 'Guncelleme' / 'guncelleme.log')
+        # Paths embedded for the detached helper; keep quoting simple for PowerShell.
+        body = (
+            "$ErrorActionPreference='Continue'\n"
+            f"$log={json.dumps(log_path)}\n"
+            "function W($t){ try { Add-Content -LiteralPath $log -Value ((Get-Date -Format s)+' | APPLY-API | '+$t) -Encoding UTF8 } catch {} }\n"
+            "W 'API apply: servis kapanisi bekleniyor'\n"
+            "Start-Sleep -Seconds 2\n"
+            "$deadline=(Get-Date).AddSeconds(45)\n"
+            "while((Get-Date) -lt $deadline){\n"
+            "  $busy=$false\n"
+            "  foreach($p in 8765..8769){ try { $c=New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1',$p); $c.Close(); $busy=$true; break } catch {} }\n"
+            "  if(-not $busy){ break }\n"
+            "  Start-Sleep -Milliseconds 400\n"
+            "}\n"
+            f"$py={json.dumps(sys.executable)}\n"
+            f"$updater={json.dumps(str(updater))}\n"
+            f"$share={json.dumps(share_root)}\n"
+            f"$install={json.dumps(str(APP_DIR))}\n"
+            f"$userData={json.dumps(str(userdata))}\n"
+            f"$status={json.dumps(status_file)}\n"
+            f"$auto={json.dumps(str(auto))}\n"
+            "try {\n"
+            "  W ('API apply: kurulum basliyor share='+$share)\n"
+            "  $args=@('\"'+$updater+'\"','--share-root','\"'+$share+'\"','--install-dir','\"'+$install+'\"','--user-data','\"'+$userData+'\"','--status-file','\"'+$status+'\"')\n"
+            "  $p=Start-Process -FilePath $py -ArgumentList $args -WorkingDirectory (Split-Path -Parent $status) -WindowStyle Hidden -Wait -PassThru\n"
+            "  W ('API apply: updater exit='+$p.ExitCode)\n"
+            "} catch { W ('API apply hata: '+$_.Exception.Message) }\n"
+            "W 'API apply: AUTO_BASLAT yeniden aciliyor'\n"
+            "Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('\"'+$auto+'\"')) -WorkingDirectory (Split-Path -Parent $auto) -WindowStyle Hidden\n"
+        )
+        Path(helper_path).write_text(body, encoding='utf-8')
+        creation = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)
+        subprocess.Popen(
+            [
+                os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+                '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper_path,
+            ],
+            cwd=str(work),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=creation,
+        )
+        spawned = True
+    if callable(shutdown_callback):
+        threading.Thread(target=shutdown_callback, daemon=True).start()
+    return {
+        'applying': True,
+        'spawnedHelper': spawned,
+        'helperPath': helper_path,
+        'remoteReleaseId': status.get('remoteReleaseId') or '',
+        'localReleaseId': status.get('localReleaseId') or '',
+        'relaunch': 'AUTO_BASLAT',
+        'note': 'Kurulum arka planda; servis kapanır, ardından AUTO_BASLAT açılır.' if spawned
+                else 'Host yok / Windows dışı: yalnız servis kapanışı planlandı; uygulamayı kısayoldan yeniden açın.',
+    }
+
+
 def http_sources_status():
     cfg = load_config()
     last = http_source_adapter.last_sync_status()
@@ -5827,6 +5914,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({'ok':True})
             threading.Thread(target=self.server.shutdown,daemon=True).start()
             return
+        if parsed.path=='/api/package-update/apply':
+            # Dilim A yedek: WebView host yoksa shutdown→apply→relaunch planla.
+            try:
+                result = package_update_schedule_apply(
+                    shutdown_callback=lambda: (time.sleep(0.35), self.server.shutdown()))
+                return self._send_json({'ok': True, **result})
+            except ValueError as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 400)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 500)
         if parsed.path=='/api/heartbeat':mark_client_alive();return self._send_json({'ok':True})
         if parsed.path=='/api/exemptions':
             try:
@@ -6058,7 +6155,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
         if route == '/api/package-update/status':
             try:
                 q=urllib.parse.parse_qs(parsed.query)

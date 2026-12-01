@@ -179,6 +179,30 @@ class OtomatikGuncelleyiciTests(unittest.TestCase):
         self.assertIn('paket_bozuk', js)
         self.assertIn('/api/package-update/status', js)
 
+    def test_banner_apply_relaunch_layer_a_wired(self):
+        """Dilim A: tıklanabilir banner → Durum / Güncelle&restart / Sonra."""
+        py = (ROOT / 'server.py').read_text(encoding='utf-8')
+        self.assertIn('def package_update_schedule_apply', py)
+        self.assertIn("/api/package-update/apply", py)
+        self.assertIn("'packageUpdateApply': True", py)
+        js = (ROOT / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('applyPackageUpdateAndRelaunch', js)
+        self.assertIn('talep-package-apply', js)
+        self.assertIn('/api/package-update/apply', js)
+        self.assertIn('package-update-actionable', js)
+        self.assertIn('openPackageUpdatePanel', js)
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('packageUpdateModal', html)
+        self.assertIn('Güncelle &amp; yeniden başlat', html)
+        self.assertIn('packageUpdateLater', html)
+        self.assertIn('packageUpdateRefresh', html)
+        gui = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
+        self.assertIn("talep-package-apply", gui)
+        self.assertIn('Banner apply', gui)
+        self.assertIn('AUTO_BASLAT', gui)
+        # A2 (close warn) intentionally not in this slice.
+        self.assertNotIn('talep-close-request', gui)
+
 
 if __name__ == '__main__':
     unittest.main()

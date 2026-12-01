@@ -757,6 +757,69 @@ try {
                                 } else {
                                     try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | In-page boot error after workspace open: '+[string]$data.message) -Encoding UTF8 } catch {}
                                 }
+                            } elseif($data.type -eq 'talep-package-apply') {
+                                # Dilim A: shutdown → apply Aktif ZIP → relaunch AUTO_BASLAT.
+                                try {
+                                    $userRoot = Join-Path $env:LOCALAPPDATA 'TalepKontrol'
+                                    $workDir = Join-Path $userRoot 'Temp'
+                                    New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+                                    $helper = Join-Path $workDir ('apply-relaunch-'+[guid]::NewGuid().ToString('N')+'.ps1')
+                                    $installDir = $Root
+                                    $autoBaslat = Join-Path $Root 'AUTO_BASLAT.ps1'
+                                    $updater = Join-Path $Root 'otomatik_guncelleyici.py'
+                                    $cfgPath = Join-Path $Root 'config.json'
+                                    $helperBody = @"
+`$ErrorActionPreference = 'Continue'
+`$log = Join-Path '$userRoot' 'Guncelleme\guncelleme.log'
+function W(`$t){ try { Add-Content -LiteralPath `$log -Value ((Get-Date -Format s)+' | APPLY | '+`$t) -Encoding UTF8 } catch {} }
+W 'Banner apply: servis kapanisi bekleniyor'
+Start-Sleep -Seconds 2
+`$deadline = (Get-Date).AddSeconds(45)
+while((Get-Date) -lt `$deadline){
+  `$busy = `$false
+  foreach(`$p in 8765..8769){
+    try { `$c = New-Object Net.Sockets.TcpClient; `$c.Connect('127.0.0.1',`$p); `$c.Close(); `$busy = `$true; break } catch {}
+  }
+  if(-not `$busy){ break }
+  Start-Sleep -Milliseconds 400
+}
+`$cfgPath = '$cfgPath'
+`$install = '$installDir'
+`$userData = '$userRoot'
+`$updater = '$updater'
+`$auto = '$autoBaslat'
+try {
+  `$cfg = Get-Content -LiteralPath `$cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  `$shareActive = [string]`$cfg.update_share
+  `$shareRoot = Split-Path -Parent `$shareActive
+  `$py = `$null
+  foreach(`$tag in @('amd64','arm64','win32')){
+    `$c = Join-Path `$install ('_runtime\python313-'+`$tag+'\python.exe')
+    if(Test-Path -LiteralPath `$c){ `$py = `$c; break }
+  }
+  if(-not `$py){
+    `$c = Join-Path `$env:LOCALAPPDATA 'Programs\TalepKontrol\Python313\python.exe'
+    if(Test-Path -LiteralPath `$c){ `$py = `$c }
+  }
+  if(-not `$py){ foreach(`$cmd in @(Get-Command python.exe -ErrorAction SilentlyContinue)){ if(`$cmd.Source -and `$cmd.Source -notlike '*\WindowsApps\*'){ `$py = [string]`$cmd.Source; break } } }
+  if(-not `$py){ throw 'Python bulunamadi' }
+  `$status = Join-Path '$workDir' ('apply-status-'+[guid]::NewGuid().ToString('N')+'.json')
+  `$args = @('"' + `$updater + '"','--share-root','"' + `$shareRoot + '"','--install-dir','"' + `$install + '"','--user-data','"' + `$userData + '"','--status-file','"' + `$status + '"')
+  W ('Banner apply: kurulum basliyor share='+`$shareRoot)
+  `$p = Start-Process -FilePath `$py -ArgumentList `$args -WorkingDirectory '$workDir' -WindowStyle Hidden -Wait -PassThru
+  W ('Banner apply: updater exit='+`$p.ExitCode)
+} catch { W ('Banner apply hata: '+`$_.Exception.Message) }
+W 'Banner apply: AUTO_BASLAT yeniden aciliyor'
+Start-Process -FilePath (Join-Path `$PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + `$auto + '"')) -WorkingDirectory (Split-Path -Parent `$auto) -WindowStyle Hidden
+"@
+                                    Set-Content -LiteralPath $helper -Value $helperBody -Encoding UTF8
+                                    $psExe = Join-Path $PSHOME 'powershell.exe'
+                                    Start-Process -FilePath $psExe -ArgumentList @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+$helper+'"')) -WorkingDirectory $workDir -WindowStyle Hidden | Out-Null
+                                    try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | package-apply helper started') -Encoding UTF8 } catch {}
+                                    $window.BeginInvoke([Action]{ $window.Close() }) | Out-Null
+                                } catch {
+                                    try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | package-apply failed: '+$_.Exception.Message) -Encoding UTF8 } catch {}
+                                }
                             }
                         }catch{
                             try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | UI message: '+$_.Exception.Message) -Encoding UTF8 } catch {}
