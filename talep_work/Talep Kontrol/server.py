@@ -2810,6 +2810,48 @@ def _reservation_latest_onayla(res):
     return cid, onayla, history
 
 
+def _material_qty_fingerprint(rows):
+    """Malzeme kodu + onay miktarı + birim; gereksiz Tekrar karşılaştırması."""
+    items = []
+    for r in rows or []:
+        code = str(r.get('MalzemeKodu') or '').strip()
+        if not code:
+            continue
+        try:
+            qty = float(r.get('OnaylananMiktar') or r.get('Miktar') or 0)
+        except (TypeError, ValueError):
+            qty = 0.0
+        if qty <= 0:
+            continue
+        items.append((code, round(qty, 6), mb51_reconciliation.unit(r.get('Birim'))))
+    return tuple(sorted(items))
+
+
+def _auto_final_already_settled(realized):
+    """True: tüm fiili satırlar MUTABIK ve Onaylanan == actual → yeni COMMITTED yazma.
+
+    In-memory AUTO_FINAL_DONE process restart'ta silinir; MB51MutabakatOzeti digest
+    taşımaz. Bu kontrol COMMITTED içeriğine dayanır (Halit: gereksiz Tekrar yok).
+    """
+    if not realized:
+        return False
+    for row, rec in realized:
+        if not isinstance(rec, dict):
+            return False
+        if str(rec.get('status') or '').upper() != 'MUTABIK':
+            return False
+        if not rec.get('verified') or not rec.get('found'):
+            return False
+        try:
+            approved = float(row.get('OnaylananMiktar') or row.get('Miktar') or 0)
+            actual = float(rec.get('actualQty') or 0)
+        except (TypeError, ValueError):
+            return False
+        if abs(approved - actual) > 1e-9:
+            return False
+    return True
+
+
 def _build_mb51_direct_control_payload(res, rows, work_type):
     """MB51 hydrate satırlarından ilk kesin kayıt payload'u (Tesis dışı)."""
     if not rows:
@@ -2937,6 +2979,15 @@ def _try_auto_final_mb51_direct(limit=20, exclude_reservations=None):
             key = revision_runtime.build_auto_final_key(res, 'MB51_DIREKT|' + prev_key, digest)
             if revision_runtime.auto_final_already_done(key):
                 continue
+            # Geçmiş paket aynı MB51 miktarlarını taşıyorsa Tekrar yazma (process restart dahil).
+            if history.get('controlled') and cid:
+                _hdr_l, mats_l, _ = _control_bundle_csvs(cid)
+                kayit_l = str((_hdr_l or {}).get('KayitIslemi') or '')
+                if ('OTOMATIK_KESIN' in kayit_l or 'MB51_DIREKT' in kayit_l
+                        or 'AUTO_FINAL' in kayit_l):
+                    if _material_qty_fingerprint(mats_l) == _material_qty_fingerprint(materials0):
+                        revision_runtime.mark_auto_final_done(key)
+                        continue
             balances = commitment_context(header0.get('HedefUY'), header0.get('HedefDepo'))
             if not balances.get('verified'):
                 errors.append({'reservationNo': res, 'error': 'balance_unverified'})
@@ -3041,9 +3092,9 @@ def try_auto_final_records(limit=20):
             key = revision_runtime.build_auto_final_key(res, cid, digest)
             if revision_runtime.auto_final_already_done(key):
                 continue
-            # Son kontrol zaten aynı MB51 özetini taşıyorsa atla
-            latest_status = str(header0.get('MB51MutabakatOzeti') or '')
-            if 'AUTO_FINAL' in str(header0.get('KayitIslemi') or '') and digest in latest_status:
+            # MUTABIK + miktar eşleşmesi: poll/restart'ta gereksiz Tekrar COMMITTED yazma.
+            # (Eski kontrol: KayitIslemi'de AUTO_FINAL + digest∈özet — MB51_DIREKT ve özet formatı kaçırıyordu.)
+            if _auto_final_already_settled(realized):
                 revision_runtime.mark_auto_final_done(key)
                 continue
             try:
