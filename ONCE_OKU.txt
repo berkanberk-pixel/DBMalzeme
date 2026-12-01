@@ -33,9 +33,12 @@ Kullanıcı ayrıca 0-Database paylaşımında Windows yazma iznine sahip olmal�
 Panel yetki dosyasına yalnız yetki yöneticileri yazabilmeli, uygulama kullanıcıları okuyabilmelidir.
 
 AÇILIŞ VE GÜNCELLEME
-Ana ekran açıldıktan sonra veri kaynakları ve yeni paket durumu arka planda kontrol edilir.
-Arka plan kontrolünde yeni paket bulunursa, bir sonraki açılışta doğrulanıp uygulanır.
-Güncelleme durumunu uygulamanın açılış bildiriminden izleyebilirsiniz.
+Kurulu istemci açılırken ağdaki Aktif\manifest.json okunur; SHA farklıysa paket bu açılışta
+(GUI’den önce) doğrulanıp yerel Programs\TalepKontrol altına kurulur.
+Oturum açıkken yaklaşık 10 dakikada bir yeniden kontrol edilir; yeni paket bulunursa bildirim
+gösterilir — çalışan dosyalar kilitli olduğu için kurulum için uygulamayı kapatıp yeniden açın.
+Güncelleme günlüğü: %LOCALAPPDATA%\TalepKontrol\Guncelleme\guncelleme.log
+son_kurulum.json içindeki sha256, ağ manifest sha256 ile aynı olmalıdır.
 
 YEREL İNDEKS VE SALT OKUNUR
 Kullanılabilir yerel indeks varken (READY veya STALE) uygulama yazılabilir kalır.

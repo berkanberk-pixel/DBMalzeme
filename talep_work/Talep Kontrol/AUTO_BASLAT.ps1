@@ -80,35 +80,31 @@ try {
                 $args = @('"'+$updater+'"','--share-root','"'+$shareRoot+'"',
                           '--install-dir','"'+$Root+'"','--user-data','"'+$UserRoot+'"',
                           '--status-file','"'+$statusFile+'"')
-                $seen = $null
-                if (Test-Path -LiteralPath $UpdateMarker -PathType Leaf) {
-                    try { $seen = Get-Content -LiteralPath $UpdateMarker -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
-                }
-                if ($seen.result -eq 'guncelleme_hazir') {
-                    Remove-Item -LiteralPath $UpdateMarker -Force -ErrorAction SilentlyContinue
-                    Set-Location -LiteralPath $WorkDir
-                    $process = $null
-                    try {
-                        $process = Start-Process -FilePath $python -ArgumentList $args -WorkingDirectory $WorkDir `
-                            -WindowStyle Hidden -Wait -PassThru
-                        if ($process.ExitCode -eq 0 -and (Test-Path -LiteralPath $statusFile -PathType Leaf)) {
-                            $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                            if ($status.result -in @('guncellendi','guncel','yayin_yok','servis_acik')) {
-                                $env:TALEP_UPDATE_RESULT = $status.result
-                            }
+                # Halit: ağ Aktif değişince yerel paket bu açılışta uygulansın.
+                # Eski iki aşamalı (arka plan check → sonraki açılış) akış kaldırıldı.
+                Remove-Item -LiteralPath $UpdateMarker -Force -ErrorAction SilentlyContinue
+                Set-Location -LiteralPath $WorkDir
+                $process = $null
+                try {
+                    Log 'Merkezi Aktif paketi kontrol edilip gerekiyorsa kuruluyor…'
+                    $process = Start-Process -FilePath $python -ArgumentList $args -WorkingDirectory $WorkDir `
+                        -WindowStyle Hidden -Wait -PassThru
+                    if ($process.ExitCode -eq 0 -and (Test-Path -LiteralPath $statusFile -PathType Leaf)) {
+                        $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        if ($status.result -in @('guncellendi','guncel','yayin_yok','servis_acik','guncelleme_hazir','kontrol_basarisiz')) {
+                            $env:TALEP_UPDATE_RESULT = [string]$status.result
                         }
-                    } finally {
-                        if ($process) { $process.Dispose() }
-                        Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
+                    } elseif ($process -and $process.ExitCode -ne 0) {
+                        $env:TALEP_UPDATE_RESULT = 'kontrol_basarisiz'
+                        Log ('Guncelleyici cikis kodu: '+$process.ExitCode)
                     }
-                    # A successful install may have replaced the updater. Its next launch probes again.
-                    if ($env:TALEP_UPDATE_RESULT -ne 'guncellendi') {
-                        $script:TalepBackgroundCheck = @{Python=$python; Args=$args; Status=$statusFile; WorkDir=$WorkDir}
-                    }
-                } else {
-                    $env:TALEP_UPDATE_RESULT = ''
-                    $script:TalepBackgroundCheck = @{Python=$python; Args=$args; Status=$statusFile; WorkDir=$WorkDir}
+                } finally {
+                    if ($process) { $process.Dispose() }
+                    Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
                 }
+                # After apply (or deferral), keep a background re-check while the GUI runs.
+                $bgStatus = Join-Path $WorkDir ('update-bg-'+[guid]::NewGuid().ToString('N')+'.json')
+                $script:TalepBackgroundCheck = @{Python=$python; Args=$args; Status=$bgStatus; WorkDir=$WorkDir}
             } else { Log 'Guncelleyici icin Python veya merkezi yayin adresi hazir degil; mevcut uygulama aciliyor.' }
         } else { $env:TALEP_UPDATE_RESULT = 'otomatik_kapali' }
     }

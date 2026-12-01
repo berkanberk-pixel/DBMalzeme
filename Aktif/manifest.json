@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-5ce6720f5d8736f2",
-  "package": "Paketler/talep-5ce6720f5d8736f2/TalepKontrol.zip",
-  "sha256": "7a2093639ce44f2e15df2d753472d1f37303037f4585f42a673306c27408aaaf",
-  "size_bytes": 56799929,
-  "published_utc": "2026-12-01T07:25:49.716724+00:00",
-  "notes": "v1.0.4-aktif-gap-fix: FIX28Q menüde Kesin Kayıt + Veri Merkezi HTTP API UI"
+  "release_id": "talep-c163188471ea085d",
+  "package": "Paketler/talep-c163188471ea085d/TalepKontrol.zip",
+  "sha256": "2fd7dae3b581eb91e20f4b19e568d8a9d4cc3068a5c133bfea2fb77ce9c847ec",
+  "size_bytes": 56802603,
+  "published_utc": "2026-12-01T08:24:27.065290+00:00",
+  "notes": "v1.0.4-local-aktif-auto-update: ağ Aktif değişince açılışta kur + oturumda 10dk check"
 }
