@@ -1505,6 +1505,38 @@
       </div>
     </div>
   </div>
+
+  <div id="appCloseConfirmModal" class="decision-modal-backdrop app-close-backdrop" hidden aria-hidden="true">
+    <div class="decision-modal-card app-close-card" role="dialog" aria-modal="true" aria-labelledby="appCloseConfirmTitle">
+      <div class="decision-modal-head">
+        <div>
+          <span class="decision-modal-kicker">KAPANIŞ</span>
+          <h2 id="appCloseConfirmTitle">Uygulama kapanacak</h2>
+          <p class="muted">Talep Kontrol oturumu sonlanır; yerel servis de kapanır.</p>
+        </div>
+      </div>
+      <div class="decision-modal-body">
+        <p id="appCloseConfirmDetail" class="app-close-detail">Kaydedilmemiş kesin kayıt veya devam eden işlem varsa önce tamamlayın.</p>
+      </div>
+      <div class="decision-modal-foot package-update-actions">
+        <button id="appCloseCancel" class="btn btn-ghost" type="button">İptal</button>
+        <button id="appCloseConfirm" class="btn btn-primary" type="button">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="appCloseOverlay" class="app-close-overlay" hidden aria-live="polite" aria-busy="true">
+    <div class="app-close-loading-card" role="dialog" aria-modal="true" aria-labelledby="appCloseOverlayTitle">
+      <div class="refresh-spinner"></div>
+      <strong id="appCloseOverlayTitle">Kapanış hazırlanıyor</strong>
+      <span id="appCloseOverlayDetail">Devam eden işlemler güvenli çıkış için bekleniyor…</span>
+      <ul id="appCloseBusyList" class="app-close-busy-list"></ul>
+      <div class="app-close-overlay-actions">
+        <button id="appCloseWaitCancel" class="btn btn-ghost" type="button">İptal</button>
+        <button id="appCloseForce" class="btn btn-primary" type="button" hidden>Yine de kapat</button>
+      </div>
+    </div>
+  </div>
   <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
   <div id="diagConsole" class="diag-console" hidden role="dialog" aria-modal="true" aria-label="Tanı konsolu">
     <div class="diag-console-panel">

@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-d26814d27457e07d",
-  "package": "Paketler/talep-d26814d27457e07d/TalepKontrol.zip",
-  "sha256": "8fb41a564a910017732089745506160b19c1d5be8087d023dee9fcd29900d0ff",
-  "size_bytes": 56814209,
-  "published_utc": "2026-12-01T11:06:55.862071+00:00",
-  "notes": "v1.0.4-banner-guncelle-restart: dilim A clickable banner Durum/Güncelle&restart/Sonra"
+  "release_id": "talep-119b827144754df8",
+  "package": "Paketler/talep-119b827144754df8/TalepKontrol.zip",
+  "sha256": "c3e29d90eccb4457bf3542e0253bdd79e4b48d07a3b9efe4b07cf66486db3525",
+  "size_bytes": 56816515,
+  "published_utc": "2026-12-01T11:09:59.570959+00:00",
+  "notes": "v1.0.4-close-warn-a2: app close confirm + in-flight closing overlay"
 }

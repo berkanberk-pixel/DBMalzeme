@@ -200,8 +200,30 @@ class OtomatikGuncelleyiciTests(unittest.TestCase):
         self.assertIn("talep-package-apply", gui)
         self.assertIn('Banner apply', gui)
         self.assertIn('AUTO_BASLAT', gui)
-        # A2 (close warn) intentionally not in this slice.
-        self.assertNotIn('talep-close-request', gui)
+
+    def test_close_warn_overlay_layer_a2_wired(self):
+        """Dilim A2: kapanış uyarısı + in-flight overlay + iptal."""
+        gui = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
+        self.assertIn('talep-close-request', gui)
+        self.assertIn('talep-close-allow', gui)
+        self.assertIn('talep-close-cancel', gui)
+        self.assertIn('allowClose', gui)
+        self.assertIn('$e.Cancel = $true', gui)
+        js = (ROOT / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('wireAppCloseGuard', js)
+        self.assertIn('openAppCloseConfirm', js)
+        self.assertIn('beginAppCloseWait', js)
+        self.assertIn('listAppCloseBusyOps', js)
+        self.assertIn('talep-close-allow', js)
+        self.assertIn('talep-close-cancel', js)
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('appCloseConfirmModal', html)
+        self.assertIn('appCloseOverlay', html)
+        self.assertIn('Uygulama kapanacak', html)
+        self.assertIn('appCloseWaitCancel', html)
+        self.assertIn('Yine de kapat', html)
+        css = (ROOT / 'styles.css').read_text(encoding='utf-8')
+        self.assertIn('app-close-overlay', css)
 
 
 if __name__ == '__main__':

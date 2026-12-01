@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## UX-CLOSE-001 — 2026-12-01 — Dilim A2: kapanış uyarısı + in-flight overlay
+
+- Halit: kapatırken uyarı; in-flight/asılı işlemde kapanış loading overlay (İptal); güvenli çıkış.
+- Host `FormClosing` iptal → WebView `talep-close-request` → onay / bekle overlay → `talep-close-allow|cancel`.
+- Busy: kaynak senkron, forceScan, diag, indeks rebuild, kesin kayıt, dashboard, paket apply.
+- ~20 sn sonra «Yine de kapat»; ikinci X’te host MessageBox zorla çıkış. Banner apply `allowClose` ile uyarıyı atlar.
+- Aktif: `talep-119b827144754df8` (sha256 `c3e29d90eccb4457bf3542e0253bdd79e4b48d07a3b9efe4b07cf66486db3525`).
+- Test: `tests.test_otomatik_guncelleyici` 11 OK (A2 wiring dahil).
+
 ## UPD-003 — 2026-12-01 — Dilim A: banner Güncelle & yeniden başlat
 
 - Halit: «sırayla başlayalım» — MVP dilim A (Yönetim menüsü / B / C yok).
