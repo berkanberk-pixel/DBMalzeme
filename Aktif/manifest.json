@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-c163188471ea085d",
-  "package": "Paketler/talep-c163188471ea085d/TalepKontrol.zip",
-  "sha256": "2fd7dae3b581eb91e20f4b19e568d8a9d4cc3068a5c133bfea2fb77ce9c847ec",
-  "size_bytes": 56802603,
-  "published_utc": "2026-12-01T08:24:27.065290+00:00",
-  "notes": "v1.0.4-local-aktif-auto-update: ağ Aktif değişince açılışta kur + oturumda 10dk check"
+  "release_id": "talep-a39a5ec4b116209e",
+  "package": "Paketler/talep-a39a5ec4b116209e/TalepKontrol.zip",
+  "sha256": "da3a31052fdbfe02a01fd4e8c63547ddf38b838eb1dedb5243598721e071b7cb",
+  "size_bytes": 56803909,
+  "published_utc": "2026-12-01T09:02:01.886754+00:00",
+  "notes": "v1.0.4-zmm048-silindi-kart: Kesin Kayıt hydrate MB51/COMMITTED depo kartları"
 }

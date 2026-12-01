@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## HYD-001 — 2026-12-01 — ZMM048 silinince Talep Edilen/Eden kartları (Kesin Kayıt hydrate)
+
+- Halit: ZMM048’den düşen rezervasyonda depo kartları nasıl dolacak?
+- Mevcut: Kesin Kayıt hydrate ZMM048 → COMMITTED → MB51; kartlar satır `source*/recv*` alanından.
+- Boşluk: MB51 hydrate yalnız `plant/dy`+`target_*` bakıyordu; `source_plant/source_dy` ve COMMITTED tamamlaması zayıftı.
+- Düzeltme: MB51 rota çıkarımı (`_mb51_row_transfer_scope`); COMMITTED Kaynak/Hedef ile kart doldurma; TANIMLAR `dy_desc` zenginleştirme.
+- Aktif: `talep-a39a5ec4b116209e` (sha256 `da3a31052fdbfe02a01fd4e8c63547ddf38b838eb1dedb5243598721e071b7cb`).
+- Test: `tests.test_final_record_hydrate` 5 OK.
+
 ## UPD-001 — 2026-12-01 — Yerel Aktif otomatik güncelleme (açılışta uygula)
 
 - Halit: ağ/merkezi uygulama değişince local güncellenmiyor.

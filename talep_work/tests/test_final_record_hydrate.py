@@ -122,10 +122,93 @@ class FinalRecordHydrateTests(unittest.TestCase):
         py = (ROOT / 'server.py').read_text(encoding='utf-8')
         self.assertIn('def hydrate_final_record_reservation', py)
         self.assertIn('def final_record_candidates', py)
+        self.assertIn('def _mb51_row_transfer_scope', py)
         menu = (ROOT / 'operations-experience.js').read_text(encoding='utf-8')
         self.assertIn("['Kesin Kayıt','finalRecord']", menu)
         ux = (ROOT / 'ux28j.js').read_text(encoding='utf-8')
         self.assertIn("'finalRecord'", ux)
+
+    def test_mb51_hydrate_uses_explicit_source_plant(self):
+        """Receiving stock leg + explicit source_* must fill Talep Edilen/Eden cards."""
+        con = sqlite3.connect(self.db)
+        con.execute('DELETE FROM mb51')
+        con.execute(
+            "INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,qty,uom,plant,dy,"
+            "reservation,target_dy,target_plant,source_plant,source_dy) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ('D2', '2026-11-02', '2026-11-02', '411', '5100099999', 'Malzeme B', 5, 'AD',
+             '4520', 'H01', '25929184', 'H01', '4520', 'Y100', 'K01'))
+        con.execute(
+            "INSERT INTO depots(uy,dy,dy_desc,depot_type,work_type,contract,company,active) "
+            "VALUES('Y100','K01','Kaynak Depo','DEPO','KET','','','X')")
+        con.execute(
+            "INSERT INTO depots(uy,dy,dy_desc,depot_type,work_type,contract,company,active) "
+            "VALUES('4520','H01','Hedef Depo','DEPO','KET','','','X')")
+        con.commit()
+        con.close()
+        self._refresh_index_hashes()
+        with mock.patch.object(ie, 'storage_root', return_value=self.index_root), \
+             mock.patch.object(srv, 'APP_DIR', self.app_dir), \
+             mock.patch.object(srv, 'reservation_control_history',
+                               return_value={'reservationNo': '25929184', 'count': 0,
+                                             'controlled': False, 'latest': None, 'items': []}):
+            out = srv.hydrate_final_record_reservation('25929184')
+        self.assertEqual(out['source'], 'MB51')
+        row = out['rows'][0]
+        self.assertEqual(row['sourceUY'], 'Y100')
+        self.assertEqual(row['sourceDY'], 'K01')
+        self.assertEqual(row['recvUY'], '4520')
+        self.assertEqual(row['recvDY'], 'H01')
+        self.assertEqual(row['sourceDYDesc'], 'Kaynak Depo')
+        self.assertEqual(row['recvUYDesc'], 'Hedef Depo')
+
+    def test_committed_header_fills_mb51_incomplete_scope(self):
+        con = sqlite3.connect(self.db)
+        con.execute('DELETE FROM mb51')
+        # Stock-only style row: plant/dy present, no target_* → incomplete alone.
+        con.execute(
+            "INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,qty,uom,plant,dy,"
+            "reservation) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ('D3', '2026-11-03', '2026-11-03', '311', '5100011111', 'Malzeme C', 3, 'AD',
+             'Y100', 'K01', '25930001'))
+        con.commit()
+        con.close()
+        self._refresh_index_hashes()
+        header = {
+            'KontrolID': 'C-1', 'KaynakUY': 'Y100', 'KaynakDepo': 'K01',
+            'HedefUY': '4520', 'HedefDepo': 'H01', 'KaynakDepoTanimi': 'Kaynak',
+            'HedefDepoTanimi': 'Hedef', 'IsTuru': 'KET',
+        }
+        with mock.patch.object(ie, 'storage_root', return_value=self.index_root), \
+             mock.patch.object(srv, 'APP_DIR', self.app_dir), \
+             mock.patch.object(srv, 'reservation_control_history',
+                               return_value={'reservationNo': '25930001', 'count': 1,
+                                             'controlled': True, 'latest': header, 'items': [header]}), \
+             mock.patch.object(srv, '_hydrate_rows_from_committed',
+                               side_effect=[
+                                   ([], None, None),  # first preference: no material bundle
+                                   ([], 'C-1', header),  # enrichment pass
+                               ]):
+            out = srv.hydrate_final_record_reservation('25930001')
+        self.assertEqual(out['source'], 'MB51')
+        row = out['rows'][0]
+        self.assertEqual(row['sourceUY'], 'Y100')
+        self.assertEqual(row['sourceDY'], 'K01')
+        self.assertEqual(row['recvUY'], '4520')
+        self.assertEqual(row['recvDY'], 'H01')
+
+    def _refresh_index_hashes(self):
+        manifest = self.index_root / 'INDEX_MANIFEST.json'
+        idx_sha = ie.file_sha256(self.db)
+        manifest.write_text(
+            '{"build_id":"B1","digest":"d1","engine_version":"%s","schema_version":%s,'
+            '"index_sha256":"%s","parquet":{}}' % (ie.ENGINE_VERSION, ie.INDEX_SCHEMA_VERSION, idx_sha),
+            encoding='utf-8')
+        (self.index_root / 'ACTIVE_BUILD.json').write_text(
+            '{"build_id":"B1","source_digest":"d1","index_db":"talep_index.sqlite",'
+            '"manifest":"INDEX_MANIFEST.json","parquet_root":".","manifest_sha256":"%s",'
+            '"index_sha256":"%s"}' % (ie.file_sha256(manifest), idx_sha),
+            encoding='utf-8')
 
 
 if __name__ == '__main__':
