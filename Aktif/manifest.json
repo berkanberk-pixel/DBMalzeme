@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-78bfa7038df39740",
-  "package": "Paketler/talep-78bfa7038df39740/TalepKontrol.zip",
-  "sha256": "8611d8d131fe34458305ba8ffc8265b311d272f8f7a5ac13e0ceb54a4a97d7f9",
-  "size_bytes": 56820838,
-  "published_utc": "2026-12-01T11:12:56.400267+00:00",
-  "notes": "v1.0.4-aktif-admin-b: Veri Merkezi role-gated Aktif admin panel"
+  "release_id": "talep-42b613beca0c8a22",
+  "package": "Paketler/talep-42b613beca0c8a22/TalepKontrol.zip",
+  "sha256": "2f72a3a6037e0fee5fb2305bc5111b92cf8cf54357b55f518263a4bb5e79cc19",
+  "size_bytes": 56827669,
+  "published_utc": "2026-12-01T11:16:28.950391+00:00",
+  "notes": "v1.0.4-hermes-c: Hermes AI connection panel (DPAPI secrets, no chat)"
 }

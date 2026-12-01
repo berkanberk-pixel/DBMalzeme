@@ -43,6 +43,7 @@ import capacity_source_facts
 import source_row_diff
 import revision_runtime
 import http_source_adapter
+import hermes_ai
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -1182,7 +1183,7 @@ def user_context(audit=False):
     }
     if central_security.is_designated_administrator():
         resp={**resp,'role':'ADMINISTRATOR','active':True}
-    result={**ident,'responsibility':resp,'aktifAdminAllowed':aktif_admin_allowed()}
+    result={**ident,'responsibility':resp,'aktifAdminAllowed':aktif_admin_allowed(),'hermesAdminAllowed':aktif_admin_allowed()}
     if audit and not _SESSION_AUDITED:
         try: DATA_ARCH_V2.audit('SESSION','SESSION_OPENED',ident['login'],'COMPUTER',ident['computerName'],result)
         except Exception: pass
@@ -2081,13 +2082,22 @@ def package_update_status(*, write_marker: bool = False):
 
 
 def aktif_admin_allowed() -> bool:
-    """Dilim B: Aktif admin paneli — AD administrator veya kayıtlı Halit hesabı."""
+    """Dilim B/C: Aktif + Hermes admin panelleri — AD administrator veya kayıtlı Halit hesabı."""
     try:
         if central_security.is_designated_administrator():
             return True
         return bool(central_security.role_allowed(load_config(), 'administrator'))
     except Exception:
         return False
+
+
+def hermes_admin_allowed() -> bool:
+    return aktif_admin_allowed()
+
+
+def hermes_require_admin():
+    if not hermes_admin_allowed():
+        raise PermissionError('Hermes AI paneli yalnız yönetici hesabına açıktır.')
 
 
 def _aktif_share_roots(cfg=None):
@@ -6166,6 +6176,52 @@ class Handler(BaseHTTPRequestHandler):
                 payload=self._read_json(max_bytes=256*1024)
                 return self._send_json({'ok':True,**save_http_sources_config(payload)})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+        if parsed.path=='/api/data-center/hermes/config':
+            try:
+                hermes_require_admin()
+                payload=self._read_json(max_bytes=64*1024) or {}
+                # API key only from this localhost session body; never logged.
+                api_key=payload.pop('apiKey', None)
+                if api_key is None:
+                    api_key=payload.pop('api_key', None)
+                return self._send_json({'ok':True,**hermes_ai.save_profile(payload, api_key=api_key)})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/hermes/test':
+            try:
+                hermes_require_admin()
+                # Optional body ignored for secrets; uses stored DPAPI key only.
+                try:self._read_json(max_bytes=4096)
+                except Exception:pass
+                return self._send_json({'ok':True,**hermes_ai.test_connection()})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/hermes/clear-secret':
+            try:
+                hermes_require_admin()
+                try:self._read_json(max_bytes=4096)
+                except Exception:pass
+                cur=hermes_ai.load_profile()
+                return self._send_json({'ok':True,**hermes_ai.save_profile({
+                    'enabled':cur.get('enabled'),
+                    'provider':cur.get('provider'),
+                    'baseUrl':cur.get('baseUrl'),
+                    'model':cur.get('model'),
+                    'timeoutSec':cur.get('timeoutSec'),
+                    'clearSecret':True,
+                })})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path=='/api/source-select-file':
             try:
                 payload=self._read_json(max_bytes=64*1024);result=stage_source_file(payload.get('source'),user_context().get('login') or 'DATA_MANAGER')
@@ -6320,7 +6376,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True, 'hermesAiPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
         if route == '/api/package-update/status':
             try:
                 q=urllib.parse.parse_qs(parsed.query)
@@ -6339,6 +6395,14 @@ class Handler(BaseHTTPRequestHandler):
                 q = urllib.parse.parse_qs(parsed.query)
                 verify = str((q.get('verify') or ['0'])[0]).strip().lower() in ('1', 'true', 'yes')
                 return self._send_json({'ok': True, **aktif_admin_snapshot(verify_zip=verify)})
+            except PermissionError as exc:
+                return self._send_json({'ok': False, 'code': 'AD_ADMIN_REQUIRED', 'error': str(exc)}, 403)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 500)
+        if route == '/api/data-center/hermes':
+            try:
+                hermes_require_admin()
+                return self._send_json({'ok': True, **hermes_ai.public_status()})
             except PermissionError as exc:
                 return self._send_json({'ok': False, 'code': 'AD_ADMIN_REQUIRED', 'error': str(exc)}, 403)
             except Exception as exc:
