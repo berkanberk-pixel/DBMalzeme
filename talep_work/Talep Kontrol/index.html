@@ -498,9 +498,11 @@
             <label class="field records-search-field"><span>Ara</span><input id="recordsSearch" type="search" autocomplete="off" placeholder="Rezervasyon no, kontrol ID, firma, depo veya sözleşme ara..."></label>
             <label class="field"><span>Kontrol Türü</span><select id="recordsTypeFilter"><option value="">Tümü</option><option value="REZERVASYON">Rezervasyon</option><option value="MANUEL">Manuel / Excel</option></select></label>
             <label class="field"><span>Genel Sonuç</span><select id="recordsResultFilter"><option value="">Tümü</option><option value="KARAR VERILEBILIR">Tam Onay / Karar Verilebilir</option><option value="KISMI ONAY">Kısmi Onay</option><option value="ONAY YOK">Onay Yok</option><option value="INCELEME GEREKLI">İnceleme Gerekli</option></select></label>
+            <label class="field"><span>Kesin Kayıt</span><select id="recordsFinalFilter" title="COMMITTED paket vs eski CSV"><option value="">Tümü</option><option value="COMMITTED">Kesin kayıt yapıldı</option><option value="LEGACY">Kesin kayıt yok (eski CSV)</option></select></label>
           </div>
           <div class="records-kpi-row">
             <div><span>Toplam Kayıt</span><strong id="recordsTotalCount">0</strong></div>
+            <div><span>Kesin Kayıt</span><strong id="recordsCommittedCount">0</strong></div>
             <div><span>Sayfa</span><strong id="recordsPageInfo">1 / 1</strong></div>
             <div><span>Kayıt Klasörü</span><strong id="recordsRootInfo">—</strong></div>
           </div>
@@ -509,8 +511,8 @@
         <div class="panel records-table-panel">
           <div class="table-wrap records-table-wrap">
             <table class="records-table">
-              <thead><tr><th>Kontrol Zamanı</th><th>Rezervasyon</th><th>Revizyon</th><th>Kontrol ID</th><th>Firma</th><th>Hedef Depo</th><th>İş Türü</th><th>Teminat</th><th>Keşif</th><th>Proje</th><th>Genel Sonuç</th><th>İşlem</th></tr></thead>
-              <tbody id="recordsTableBody"><tr><td colspan="12" class="dashboard-no-data">Kontrol kayıtları yükleniyor…</td></tr></tbody>
+              <thead><tr><th>Kontrol Zamanı</th><th>Rezervasyon</th><th>Revizyon</th><th>Kontrol ID</th><th>Kesin Kayıt</th><th>Firma</th><th>Hedef Depo</th><th>İş Türü</th><th>Teminat</th><th>Keşif</th><th>Proje</th><th>Genel Sonuç</th><th>İşlem</th></tr></thead>
+              <tbody id="recordsTableBody"><tr><td colspan="13" class="dashboard-no-data">Kontrol kayıtları yükleniyor…</td></tr></tbody>
             </table>
           </div>
           <div class="records-pagination">
@@ -1478,6 +1480,25 @@
       </div>
       <div id="recordDetailBody" class="decision-modal-body record-detail-body"></div>
       <div class="decision-modal-foot"><span id="recordDetailRoot" class="muted small"></span><button id="recordDetailDone" class="btn btn-primary" type="button">Kapat</button></div>
+    </div>
+  </div>
+
+  <div id="recordDeleteModal" class="repeat-control-backdrop" hidden aria-hidden="true">
+    <div class="repeat-control-card record-delete-card" role="dialog" aria-modal="true" aria-labelledby="recordDeleteTitle">
+      <div class="repeat-control-icon record-delete-icon">⌫</div>
+      <div class="repeat-control-copy">
+        <span class="repeat-control-kicker">KAYIT SİLME ONAYI</span>
+        <h2 id="recordDeleteTitle">Kontrol kaydını silmek istiyor musunuz?</h2>
+        <p id="recordDeleteText">Kayıt KAYIT/DELETED altına taşınır; zincirdeki yalnızca son revizyon silinebilir. Bu işlem SAP’yi etkilemez.</p>
+        <div id="recordDeleteMeta" class="repeat-control-meta"></div>
+        <label class="field record-delete-confirm-field" for="recordDeleteConfirmInput"><span>Onay için Kontrol ID’yi yazın</span>
+          <input id="recordDeleteConfirmInput" type="text" autocomplete="off" spellcheck="false" placeholder="KD-…">
+        </label>
+      </div>
+      <div class="repeat-control-actions">
+        <button id="recordDeleteCancel" class="btn btn-ghost" type="button">Vazgeç</button>
+        <button id="recordDeleteConfirm" class="btn btn-danger-solid" type="button" disabled>Sil ve Arşivle</button>
+      </div>
     </div>
   </div>
 

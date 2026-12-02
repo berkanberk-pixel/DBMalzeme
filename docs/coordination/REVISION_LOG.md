@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## ARSIV-001 — 2026-12-02 — Kaydedilmiş Kontroller: kesin rozet/filtre + Düzenle/Sil
+
+- Halit: Kontrol arşivinde COMMITTED kesin kayıt görünür ayrılsın; sütun filtresi; satırda Detay yanında Düzenle/Sil.
+- API: `control_records_snapshot(..., final=)` → `finalCommitted`/`recordKind`; `GET /api/control-records?final=COMMITTED|LEGACY`; detayda aynı bayraklar; `POST /api/control-record-delete` (Origin/Host + ACL + confirmId; yalnız son revizyon; `KAYIT/DELETED` rename).
+- UI: «Kesin kayıt yapıldı» / «Kesin kayıt yok» rozeti; Kesin Kayıt filtresi; Düzenle → workspace’e kalem/proje yükler (Tekrar yolu); Sil → ID tekrar yazma onayı.
+- Test: `tests.test_control_records_archive`.
+- PR branch: `cursor/kesin-kayit-arsiv-filtre-e11c`.
+
 ## F010-KESIF-001 — 2026-12-01 — MB51 fiili keşif kalanından düşülür
 
 - Halit: «kalan keşifi neden hesaplamıyor» → F-010 onayı: MB51 gerçekleşenleri bakiyeden düş.

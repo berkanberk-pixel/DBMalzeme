@@ -4061,31 +4061,144 @@ function activateStandaloneView(viewId){
 function showControlRecords(){activateStandaloneView('recordsView');loadControlRecords(true)}
 function backToDecision(){activateStandaloneView('decisionView')}
 function recordStatusBadge(value){const v=String(value||'').toUpperCase();if(v==='UYGUN'||v==='MUAF'||v==='GEREKMEZ')return `<span class="records-pill ok">${esc(value||'—')}</span>`;if(v.includes('KARAR VERILEBILIR'))return `<span class="records-pill ok">Karar Verilebilir</span>`;if(v.includes('UYARI ILE ONAYLANDI'))return `<span class="records-pill warn">Uyarı ile Onaylandı</span>`;if(v==='KISMI ONAY')return `<span class="records-pill warn">Kısmi Onay</span>`;if(v==='ONAY YOK')return `<span class="records-pill neutral">Onay Yok</span>`;if(v==='ONAYLA')return `<span class="records-pill ok">Onayla</span>`;if(v==='ONAYLAMA')return `<span class="records-pill bad">Onaylama</span>`;if(v==='BEKLET')return `<span class="records-pill warn">Beklet</span>`;if(v==='HATA'||v.includes('INCELEME'))return `<span class="records-pill bad">${v.includes('INCELEME')?'İnceleme Gerekli':esc(value)}</span>`;return `<span class="records-pill neutral">${esc(value||'—')}</span>`}
+function recordFinalBadge(row){
+  if(row&&(row.finalCommitted===true||row.recordKind==='committed'))
+    return `<span class="records-final-badge committed" title="${esc(row.kayitIslemi||'COMMITTED')}">Kesin kayıt yapıldı</span>`;
+  return `<span class="records-final-badge legacy" title="Eski CSV / COMMITTED paket yok">Kesin kayıt yok</span>`;
+}
 function recordMoney(v){let s=String(v??'').trim().replace(/\s/g,'');if(!s)return '—';if(s.includes(',')&&s.includes('.'))s=s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(s.includes(','))s=s.replace(',','.');const n=Number(s);return Number.isFinite(n)?fmtMoney(n):esc(v)}
+function itemDecisionReasonCode(label){
+  const raw=String(label||'').trim();if(!raw)return '';
+  const hit=ITEM_DECISION_REASONS.find(x=>x[0]===raw||x[1]===raw);return hit?hit[0]:(raw?'DIGER':'');
+}
+function bindControlRecordRowActions(){
+  $$('.records-detail-btn').forEach(b=>b.onclick=()=>openRecordDetail(b.dataset.id));
+  $$('.records-edit-btn').forEach(b=>b.onclick=()=>editControlRecord(b.dataset.id));
+  $$('.records-delete-btn').forEach(b=>b.onclick=()=>openRecordDeleteModal({controlId:b.dataset.id,reservationNo:b.dataset.reservation||'',time:b.dataset.time||'',isLatest:b.dataset.latest==='1'}));
+}
 async function loadControlRecords(reset=false){
   if(controlRecordState.loading)return;if(reset)controlRecordState.page=1;controlRecordState.loading=true;
-  const body=$('#recordsTableBody');if(body)body.innerHTML='<tr><td colspan="12" class="dashboard-no-data">Kontrol kayıtları yükleniyor…</td></tr>';
+  const body=$('#recordsTableBody');if(body)body.innerHTML='<tr><td colspan="13" class="dashboard-no-data">Kontrol kayıtları yükleniyor…</td></tr>';
   try{
-    const q=$('#recordsSearch')?.value||'',type=$('#recordsTypeFilter')?.value||'',result=$('#recordsResultFilter')?.value||'';
-    const qs=new URLSearchParams({q,type,result,page:String(controlRecordState.page),pageSize:String(controlRecordState.pageSize),ts:String(Date.now())});
+    const q=$('#recordsSearch')?.value||'',type=$('#recordsTypeFilter')?.value||'',result=$('#recordsResultFilter')?.value||'',final=$('#recordsFinalFilter')?.value||'';
+    const qs=new URLSearchParams({q,type,result,final,page:String(controlRecordState.page),pageSize:String(controlRecordState.pageSize),ts:String(Date.now())});
     const data=await fetchApiJson('/api/control-records?'+qs.toString(),{},15000);controlRecordState.total=Number(data.total)||0;controlRecordState.pages=Math.max(1,Number(data.pages)||1);controlRecordState.page=Math.min(controlRecordState.page,controlRecordState.pages);
     const items=Array.isArray(data.items)?data.items:[];
-    if(body)body.innerHTML=items.length?items.map(r=>`<tr><td>${esc(r.time||'—')}</td><td><strong>${esc(r.reservationNo||'Manuel')}</strong>${r.repeat==='EVET'?'<span class="records-repeat-chip">Tekrar</span>':''}</td><td>${r.reservationNo?('R'+esc(r.revision||'1')):'—'}</td><td><code>${esc(r.controlId||'')}</code></td><td title="${esc(r.company||'')}">${esc(r.company||'—')}</td><td>${esc(r.targetDepot||'—')}<small>${esc(r.targetDepotDesc||'')}</small></td><td>${esc(r.workType||'—')}</td><td>${recordStatusBadge(r.guaranteeResult)}</td><td>${recordStatusBadge(r.discoveryResult)}</td><td>${recordStatusBadge(r.projectResult)}</td><td>${recordStatusBadge(r.generalResult)}</td><td><button class="btn btn-ghost records-detail-btn" type="button" data-id="${esc(r.controlId)}">Detay</button></td></tr>`).join(''):'<tr><td colspan="12" class="dashboard-no-data">Filtrelere uygun kayıt bulunamadı.</td></tr>';
-    $('#recordsTotalCount').textContent=String(controlRecordState.total);$('#recordsPageInfo').textContent=`${controlRecordState.page} / ${controlRecordState.pages}`;$('#recordsPaginationText').textContent=`Sayfa ${controlRecordState.page} / ${controlRecordState.pages}`;$('#recordsRootInfo').textContent=data.recordRoot||'—';
+    if(body)body.innerHTML=items.length?items.map(r=>{
+      const canDelete=r.isLatest!==false;
+      return `<tr><td>${esc(r.time||'—')}</td><td><strong>${esc(r.reservationNo||'Manuel')}</strong>${r.repeat==='EVET'?'<span class="records-repeat-chip">Tekrar</span>':''}</td><td>${r.reservationNo?('R'+esc(r.revision||'1')):'—'}</td><td><code>${esc(r.controlId||'')}</code></td><td>${recordFinalBadge(r)}</td><td title="${esc(r.company||'')}">${esc(r.company||'—')}</td><td>${esc(r.targetDepot||'—')}<small>${esc(r.targetDepotDesc||'')}</small></td><td>${esc(r.workType||'—')}</td><td>${recordStatusBadge(r.guaranteeResult)}</td><td>${recordStatusBadge(r.discoveryResult)}</td><td>${recordStatusBadge(r.projectResult)}</td><td>${recordStatusBadge(r.generalResult)}</td><td><div class="records-actions"><button class="btn btn-ghost records-detail-btn" type="button" data-id="${esc(r.controlId)}">Detay</button><button class="btn btn-ghost records-edit-btn" type="button" data-id="${esc(r.controlId)}" title="Karar Destek çalışma alanına yükle">Düzenle</button><button class="btn btn-ghost records-delete-btn" type="button" data-id="${esc(r.controlId)}" data-reservation="${esc(r.reservationNo||'')}" data-time="${esc(r.time||'')}" data-latest="${canDelete?'1':'0'}" ${canDelete?'':'disabled title="Yalnız son revizyon silinebilir"'}>Sil</button></div></td></tr>`;
+    }).join(''):'<tr><td colspan="13" class="dashboard-no-data">Filtrelere uygun kayıt bulunamadı.</td></tr>';
+    $('#recordsTotalCount').textContent=String(controlRecordState.total);
+    if($('#recordsCommittedCount'))$('#recordsCommittedCount').textContent=String(data.committedTotal??'—');
+    $('#recordsPageInfo').textContent=`${controlRecordState.page} / ${controlRecordState.pages}`;$('#recordsPaginationText').textContent=`Sayfa ${controlRecordState.page} / ${controlRecordState.pages}`;$('#recordsRootInfo').textContent=data.recordRoot||'—';
     $('#recordsPrevBtn').disabled=controlRecordState.page<=1;$('#recordsNextBtn').disabled=controlRecordState.page>=controlRecordState.pages;
-    $$('.records-detail-btn').forEach(b=>b.onclick=()=>openRecordDetail(b.dataset.id));
-  }catch(e){if(body)body.innerHTML=`<tr><td colspan="12" class="dashboard-no-data">Kayıtlar yüklenemedi: ${esc(e.message)}</td></tr>`;toast('Kontrol kayıtları yüklenemedi: '+e.message,'error',6500)}finally{controlRecordState.loading=false}
+    bindControlRecordRowActions();
+  }catch(e){if(body)body.innerHTML=`<tr><td colspan="13" class="dashboard-no-data">Kayıtlar yüklenemedi: ${esc(e.message)}</td></tr>`;toast('Kontrol kayıtları yüklenemedi: '+e.message,'error',6500)}finally{controlRecordState.loading=false}
 }
 function closeRecordDetail(){const m=$('#recordDetailModal');if(m){m.hidden=true;m.setAttribute('aria-hidden','true');document.body.classList.remove('modal-open')}}
+const recordDeleteState={controlId:'',reservationNo:'',time:''};
+function closeRecordDeleteModal(){
+  const m=$('#recordDeleteModal');if(m){m.hidden=true;m.setAttribute('aria-hidden','true')}
+  recordDeleteState.controlId='';recordDeleteState.reservationNo='';recordDeleteState.time='';
+  if($('#recordDeleteConfirmInput'))$('#recordDeleteConfirmInput').value='';
+  if($('#recordDeleteConfirm'))$('#recordDeleteConfirm').disabled=true;
+  if(!document.querySelector('.decision-modal-backdrop:not([hidden]),.repeat-control-backdrop:not([hidden])'))document.body.classList.remove('modal-open');
+}
+function syncRecordDeleteConfirm(){
+  const typed=String($('#recordDeleteConfirmInput')?.value||'').trim();
+  const btn=$('#recordDeleteConfirm');if(btn)btn.disabled=!(recordDeleteState.controlId&&typed===recordDeleteState.controlId);
+}
+function openRecordDeleteModal(meta={}){
+  const cid=String(meta.controlId||'').trim();if(!cid)return;
+  if(meta.isLatest===false){toast('Yalnız rezervasyonun son revizyonu silinebilir.','warn',6500);return}
+  recordDeleteState.controlId=cid;recordDeleteState.reservationNo=String(meta.reservationNo||'');recordDeleteState.time=String(meta.time||'');
+  const modal=$('#recordDeleteModal');if(!modal)return;
+  if($('#recordDeleteTitle'))$('#recordDeleteTitle').textContent=`${cid} silinsin mi?`;
+  if($('#recordDeleteText'))$('#recordDeleteText').textContent='Kayıt KAYIT/DELETED altına taşınır (görünür arşivden çıkar). Yalnız son revizyon silinebilir; SAP etkilenmez.';
+  if($('#recordDeleteMeta'))$('#recordDeleteMeta').innerHTML=`<span>Kontrol <strong>${esc(cid)}</strong></span><span>Rezervasyon <strong>${esc(recordDeleteState.reservationNo||'—')}</strong></span><span>Zaman <strong>${esc(recordDeleteState.time||'—')}</strong></span>`;
+  if($('#recordDeleteConfirmInput')){$('#recordDeleteConfirmInput').value='';$('#recordDeleteConfirmInput').placeholder=cid}
+  syncRecordDeleteConfirm();
+  modal.hidden=false;modal.setAttribute('aria-hidden','false');document.body.classList.add('modal-open');
+  setTimeout(()=>$('#recordDeleteConfirmInput')?.focus(),0);
+}
+async function confirmRecordDelete(){
+  const cid=recordDeleteState.controlId;if(!cid)return;
+  const typed=String($('#recordDeleteConfirmInput')?.value||'').trim();
+  if(typed!==cid)return toast('Onay için Kontrol ID’yi aynen yazın.','warn');
+  const btn=$('#recordDeleteConfirm');if(btn)btn.disabled=true;
+  try{
+    await fetchApiJson('/api/control-record-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({controlId:cid,confirmId:typed})},20000);
+    closeRecordDeleteModal();closeRecordDetail();
+    toast(`${cid} silindi ve DELETED arşivine taşındı.`,'success',6500);
+    await loadControlRecords(false);
+  }catch(e){toast('Silme başarısız: '+e.message,'error',7500);syncRecordDeleteConfirm()}
+}
+function applySavedControlDecisions(mats=[],projects=[]){
+  resetItemDecisions();
+  state.ui.allocations={};state.ui.allocationRows={};
+  const mode=state.ui.mode||'reservation',ref=mode==='manual'?'MANUEL':state.ui.reservationNo;
+  for(const m of mats||[]){
+    const decision=String(m.KalemKarari||'').trim().toUpperCase();
+    if(!['ONAYLA','ONAYLAMA','BEKLET'].includes(decision))continue;
+    const k=key(mode,ref,m.RezervasyonKalemNo||'',m.KaynakSatirNo||m.SiraNo||'',m.MalzemeKodu||'');
+    if(!k)continue;
+    state.ui.itemDecisions[k]={decision,reason:decision==='ONAYLA'?'':itemDecisionReasonCode(m.KararGerekcesi||''),note:String(m.KararAciklamasi||'')};
+  }
+  const byMat={};
+  for(const p of projects||[]){
+    const code=String(p.MalzemeKodu||'').trim();const pid=String(p.ProjeKodu||'').trim();
+    if(!code||!pid)continue;
+    const qtyRaw=String(p.DagitilanMiktar||'').replace(',','.');const qty=Number(qtyRaw);
+    if(!Number.isFinite(qty)||qty<=0)continue;
+    (byMat[code]=byMat[code]||[]).push({projectId:pid,qty});
+  }
+  state.ui.allocationRows=byMat;
+  for(const [code,rows] of Object.entries(byMat))state.ui.allocations[code]=rows.map(r=>({projectId:r.projectId,qty:r.qty}));
+}
+async function editControlRecord(controlId){
+  const cid=String(controlId||'').trim();if(!cid)return;
+  closeRecordDetail();
+  toast('Kontrol kaydı düzenleme için açılıyor…','info',3200);
+  try{
+    const data=await fetchApiJson('/api/control-record-detail?id='+encodeURIComponent(cid)+'&ts='+Date.now(),{},15000);
+    const h=data.header||{},mats=data.materials||[],projects=data.projects||[];
+    const no=String(h.RezervasyonNo||'').trim();
+    if(!no)throw new Error('Kayıtta rezervasyon numarası yok; düzenleme açılamadı.');
+    setControlMode('reservation');
+    backToDecision();
+    // Prefer live ZMM048; otherwise COMMITTED/MB51 hydrate.
+    if((state.data.zmm||[]).some(r=>String(r.reservationNo)===no)){
+      closeReservationSearch();
+      state.ui.allocations={};state.ui.allocationRows={};state.ui.selectedMaterial='';resetItemDecisions();
+      clearDecisionHydrateBanner();
+      await renderReservation(no);
+    }else{
+      await hydrateAndOpenFinalRecord(no);
+    }
+    applySavedControlDecisions(mats,projects);
+    const ctx=computeContext(no);
+    if(ctx){renderMaterials(ctx,false);renderDecisionItemSection(ctx);renderControlSummary(ctx,false)}
+    const history=await fetchReservationControlHistory(no,{notify:false});
+    const previousId=String(history.latest?.KontrolID||cid);
+    state.ui.repeatControlAllowed=true;
+    state.ui.repeatControlReservation=no;
+    state.ui.repeatControlPreviousId=previousId;
+    state.ui.editSourceControlId=cid;
+    toast(`Rezervasyon ${no} düzenlemeye açıldı (${cid}). Kalemleri güncelleyin → Kontrol Et → Kesin Kayıt (CSV) yeni revizyon yazar.`,'success',10000,'Düzenle');
+  }catch(e){toast('Düzenleme açılamadı: '+e.message,'error',8000)}
+}
 async function openRecordDetail(controlId){
   const modal=$('#recordDetailModal'),body=$('#recordDetailBody');if(!modal||!body)return;modal.hidden=false;modal.setAttribute('aria-hidden','false');document.body.classList.add('modal-open');body.innerHTML='<div class="dashboard-no-data">Kontrol detayı yükleniyor…</div>';
   try{
     const data=await fetchApiJson('/api/control-record-detail?id='+encodeURIComponent(controlId)+'&ts='+Date.now(),{},12000),h=data.header||{},mats=data.materials||[],projects=data.projects||[];
     $('#recordDetailTitle').textContent=h.RezervasyonNo?`Rezervasyon ${h.RezervasyonNo}`:`Kontrol ${controlId}`;$('#recordDetailSubtitle').textContent=`${h.KontrolZamani||'—'} · ${h.Firma||'Firma yok'} · ${h.HedefDepo||'—'} ${h.HedefDepoTanimi||''}`;$('#recordDetailRoot').textContent=data.recordRoot||'';
-    const summary=[['Kontrol ID',h.KontrolID],['Kontrol Zamanı',h.KontrolZamani],['Kontrol Türü',h.KontrolTuru],['Rezervasyon',h.RezervasyonNo||'—'],['Revizyon',h.RezervasyonKontrolSira?('R'+h.RezervasyonKontrolSira):'—'],['Önceki Kontrol',h.OncekiKontrolID||'—'],['Firma',h.Firma||'—'],['Sözleşme',h.Sozlesme||'—'],['Kaynak Depo',[h.KaynakUY,h.KaynakDepo,h.KaynakDepoTanimi].filter(Boolean).join(' / ')],['Hedef Depo',[h.HedefUY,h.HedefDepo,h.HedefDepoTanimi].filter(Boolean).join(' / ')],['İş Türü',h.IsTuru||'—'],['Genel Sonuç',h.GenelSonuc||'—'],['Talep Değeri',recordMoney(h.TalepTeminatDegeri)],['Teminat Sonucu',h.TeminatSonucu||'—'],['Keşif Sonucu',h.KesifSonucu||'—'],['Proje Dağılımı',h.ProjeDagilimSonucu||'—'],['Onaylanan Kalem',h.OnaylananKalemSayisi||'—'],['Onaylanmayan Kalem',h.OnaylanmayanKalemSayisi||'—'],['Bekletilen Kalem',h.BekletilenKalemSayisi||'—']];
+    const finalLabel=data.finalCommitted?'Kesin kayıt yapıldı (COMMITTED)':'Kesin kayıt yok (eski CSV)';
+    const summary=[['Kontrol ID',h.KontrolID],['Kontrol Zamanı',h.KontrolZamani],['Kontrol Türü',h.KontrolTuru],['Kesin Kayıt',finalLabel],['Kayıt İşlemi',h.KayitIslemi||'—'],['Rezervasyon',h.RezervasyonNo||'—'],['Revizyon',h.RezervasyonKontrolSira?('R'+h.RezervasyonKontrolSira):'—'],['Önceki Kontrol',h.OncekiKontrolID||'—'],['Firma',h.Firma||'—'],['Sözleşme',h.Sozlesme||'—'],['Kaynak Depo',[h.KaynakUY,h.KaynakDepo,h.KaynakDepoTanimi].filter(Boolean).join(' / ')],['Hedef Depo',[h.HedefUY,h.HedefDepo,h.HedefDepoTanimi].filter(Boolean).join(' / ')],['İş Türü',h.IsTuru||'—'],['Genel Sonuç',h.GenelSonuc||'—'],['Talep Değeri',recordMoney(h.TalepTeminatDegeri)],['Teminat Sonucu',h.TeminatSonucu||'—'],['Keşif Sonucu',h.KesifSonucu||'—'],['Proje Dağılımı',h.ProjeDagilimSonucu||'—'],['Onaylanan Kalem',h.OnaylananKalemSayisi||'—'],['Onaylanmayan Kalem',h.OnaylanmayanKalemSayisi||'—'],['Bekletilen Kalem',h.BekletilenKalemSayisi||'—']];
     const materialRows=mats.map(x=>`<tr><td>${esc(x.RezervasyonKalemNo||x.SiraNo||'—')}</td><td>${esc(x.MalzemeKodu||'')}</td><td>${esc(x.MalzemeTanimi||'')}</td><td class="num">${esc(x.Miktar||'')}</td><td>${esc(x.Birim||'')}</td><td>${recordStatusBadge(x.KesifDurumu)}</td><td>${recordStatusBadge(x.TeminatDurumu)}</td><td>${recordStatusBadge(x.KalemKarari||'ONAYLA')}</td><td>${esc(x.KararGerekcesi||'—')}<small>${esc(x.KararAciklamasi||'')}</small></td><td class="num">${recordMoney(x.TalepTutari)}</td></tr>`).join('');
     const projectRows=projects.map(x=>`<tr><td>${esc(x.MalzemeKodu||'')}</td><td>${esc(x.ProjeKodu||'')}</td><td>${esc(x.ProjeAdi||'')}</td><td class="num">${esc(x.DagitilanMiktar||'')}</td><td>${recordStatusBadge(x.Durum)}</td></tr>`).join('');
-    body.innerHTML=`<div class="record-detail-summary">${summary.map(([k,v])=>`<div><span>${esc(k)}</span><strong>${typeof v==='string'&&v.includes('<span')?v:esc(v||'—')}</strong></div>`).join('')}</div><section class="record-detail-section"><h3>Malzemeler <span>${mats.length}</span></h3><div class="table-wrap"><table class="records-detail-table"><thead><tr><th>Kalem</th><th>Malzeme</th><th>Tanım</th><th>Miktar</th><th>Birim</th><th>Keşif</th><th>Teminat</th><th>Kalem Kararı</th><th>Gerekçe / Açıklama</th><th>Talep Tutarı</th></tr></thead><tbody>${materialRows||'<tr><td colspan="10">Malzeme detayı yok.</td></tr>'}</tbody></table></div></section>${projects.length?`<section class="record-detail-section"><h3>Proje Dağılımları <span>${projects.length}</span></h3><div class="table-wrap"><table class="records-detail-table"><thead><tr><th>Malzeme</th><th>Proje Kodu</th><th>Proje Adı</th><th>Dağıtılan</th><th>Durum</th></tr></thead><tbody>${projectRows}</tbody></table></div></section>`:''}`;
+    const actions=`<div class="records-actions" style="margin-bottom:12px"><button class="btn btn-ghost records-edit-btn" type="button" data-id="${esc(controlId)}">Düzenle</button><button class="btn btn-ghost records-delete-btn" type="button" data-id="${esc(controlId)}" data-reservation="${esc(h.RezervasyonNo||'')}" data-time="${esc(h.KontrolZamani||'')}" data-latest="${data.isLatest?'1':'0'}" ${data.isLatest===false?'disabled':''}>Sil</button></div>`;
+    body.innerHTML=`${actions}<div class="record-detail-summary">${summary.map(([k,v])=>`<div><span>${esc(k)}</span><strong>${typeof v==='string'&&v.includes('<span')?v:esc(v||'—')}</strong></div>`).join('')}</div><section class="record-detail-section"><h3>Malzemeler <span>${mats.length}</span></h3><div class="table-wrap"><table class="records-detail-table"><thead><tr><th>Kalem</th><th>Malzeme</th><th>Tanım</th><th>Miktar</th><th>Birim</th><th>Keşif</th><th>Teminat</th><th>Kalem Kararı</th><th>Gerekçe / Açıklama</th><th>Talep Tutarı</th></tr></thead><tbody>${materialRows||'<tr><td colspan="10">Malzeme detayı yok.</td></tr>'}</tbody></table></div></section>${projects.length?`<section class="record-detail-section"><h3>Proje Dağılımları <span>${projects.length}</span></h3><div class="table-wrap"><table class="records-detail-table"><thead><tr><th>Malzeme</th><th>Proje Kodu</th><th>Proje Adı</th><th>Dağıtılan</th><th>Durum</th></tr></thead><tbody>${projectRows}</tbody></table></div></section>`:''}`;
+    bindControlRecordRowActions();
   }catch(e){body.innerHTML=`<div class="dashboard-no-data">Kontrol detayı yüklenemedi: ${esc(e.message)}</div>`}
 }
 
@@ -4630,8 +4743,13 @@ function initEvents(){
   if($('#finalRecordSearch'))$('#finalRecordSearch').oninput=()=>{clearTimeout(finalRecordState.searchTimer);finalRecordState.searchTimer=setTimeout(()=>loadFinalRecordCandidates(true),280)};
   if($('#recordsSearch')){let recordsSearchTimer=null;$('#recordsSearch').oninput=()=>{clearTimeout(recordsSearchTimer);recordsSearchTimer=setTimeout(()=>loadControlRecords(true),250)}}
   if($('#recordsTypeFilter'))$('#recordsTypeFilter').onchange=()=>loadControlRecords(true);if($('#recordsResultFilter'))$('#recordsResultFilter').onchange=()=>loadControlRecords(true);
+  if($('#recordsFinalFilter'))$('#recordsFinalFilter').onchange=()=>loadControlRecords(true);
   if($('#recordsPrevBtn'))$('#recordsPrevBtn').onclick=()=>{if(controlRecordState.page>1){controlRecordState.page--;loadControlRecords(false)}};if($('#recordsNextBtn'))$('#recordsNextBtn').onclick=()=>{if(controlRecordState.page<controlRecordState.pages){controlRecordState.page++;loadControlRecords(false)}};
   if($('#recordDetailClose'))$('#recordDetailClose').onclick=closeRecordDetail;if($('#recordDetailDone'))$('#recordDetailDone').onclick=closeRecordDetail;if($('#recordDetailModal'))$('#recordDetailModal').onclick=e=>{if(e.target===$('#recordDetailModal'))closeRecordDetail()};
+  if($('#recordDeleteCancel'))$('#recordDeleteCancel').onclick=closeRecordDeleteModal;
+  if($('#recordDeleteConfirm'))$('#recordDeleteConfirm').onclick=confirmRecordDelete;
+  if($('#recordDeleteConfirmInput'))$('#recordDeleteConfirmInput').oninput=syncRecordDeleteConfirm;
+  if($('#recordDeleteModal'))$('#recordDeleteModal').onclick=e=>{if(e.target===$('#recordDeleteModal'))closeRecordDeleteModal()};
   if($('#repeatControlCancel'))$('#repeatControlCancel').onclick=()=>closeRepeatControlModal(false);if($('#repeatControlConfirm'))$('#repeatControlConfirm').onclick=()=>closeRepeatControlModal(true);if($('#repeatControlModal'))$('#repeatControlModal').onclick=e=>{if(e.target===$('#repeatControlModal'))closeRepeatControlModal(false)};
   bindManualDepotInput('source');bindManualDepotInput('target');bindManualMaterialInput();
   $('#manualMaterialAddBtn').onclick=addSelectedManualMaterial;
@@ -4664,7 +4782,7 @@ function initEvents(){
   if($('#saveDecisionRecord')){$('#saveDecisionRecord').textContent='Kesin Kayıt (CSV)';$('#saveDecisionRecord').title='Kesin kayıt: kontrol sonucunu CSV arşivine yazar. SAP onayı değildir. Kontrol Kayıtları yalnız geçmiş görüntüler.';}
   $('#decisionResultModal').onclick=e=>{if(e.target===$('#decisionResultModal'))closeDecisionModal()};
   document.addEventListener('click',e=>{const target=e.target instanceof Element?e.target:null;if(!target)return;if(!target.closest('.reservation-search-field')&&!target.closest('#reservationLookupBtn'))closeReservationSearch();if(!target.closest('.manual-depot-search-field'))closeManualDepotSearch();if(!target.closest('.manual-material-search-field'))closeManualMaterialSearch();if(!target.closest('#manualContextMenu'))hideManualContextMenu();if(!target.closest('#dashboardCompanyCombo'))closeDashboardFilterResults('company');if(!target.closest('#dashboardDepotCombo'))closeDashboardFilterResults('depot')});
-  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('#repeatControlModal').hidden)closeRepeatControlModal(false);else if(!$('#recordDetailModal').hidden)closeRecordDetail();else if(!$('#decisionResultModal').hidden)closeDecisionModal()});
+  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if($('#recordDeleteModal')&&!$('#recordDeleteModal').hidden)closeRecordDeleteModal();else if(!$('#repeatControlModal').hidden)closeRepeatControlModal(false);else if(!$('#recordDetailModal').hidden)closeRecordDetail();else if(!$('#decisionResultModal').hidden)closeDecisionModal()});
   $('#refreshBtn').onclick=async()=>{
     const b=$('#refreshBtn');closeReservationSearch();if(b)b.disabled=true;const t=Date.now();
     try{
