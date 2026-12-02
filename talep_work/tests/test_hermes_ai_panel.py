@@ -93,7 +93,12 @@ class HermesAiPanelTests(unittest.TestCase):
     def test_dpapi_binds_crypt32_not_advapi32(self):
         """Regression: CryptProtectData lives in crypt32.dll; advapi32 → 'function not found' on Windows."""
         src = (ROOT / 'hermes_ai.py').read_text(encoding='utf-8')
-        self.assertRegex(src, r"WinDLL\(\s*['\"]crypt32['\"]")
+        self.assertIn('crypt32.dll', src)
+        self.assertIn("GetProcAddress", src)
+        self.assertIn('_resolve_crypt_proc', src)
+        self.assertIn('_load_crypt32', src)
+        self.assertRegex(src, r"['\"]crypt32(?:\.dll)?['\"]")
+        # Protect/unprotect paths must not bind DPAPI via advapi32.
         self.assertNotRegex(src, r"WinDLL\(\s*['\"]advapi32['\"]")
         self.assertIn('CryptProtectData', src)
         self.assertIn('CryptUnprotectData', src)
@@ -101,6 +106,24 @@ class HermesAiPanelTests(unittest.TestCase):
         gap_src = (ROOT / 'github_aktif_pull.py').read_text(encoding='utf-8')
         self.assertIn('import hermes_ai as _sec', gap_src)
         self.assertIn('_sec.protect_secret', gap_src)
+
+    def test_protect_falls_back_when_dpapi_binding_fails(self):
+        """Windows PAT save must not surface ctypes 'function not found' when DPAPI bind fails."""
+        with mock.patch.object(hermes, 'sys') as fake_sys:
+            fake_sys.platform = 'win32'
+            with mock.patch.object(
+                hermes, '_dpapi_protect',
+                side_effect=AttributeError("function 'CryptProtectData' not found"),
+            ):
+                blob = hermes.protect_secret('ghp_fallback_TOKEN88')
+        self.assertTrue(blob.startswith(b'LOC1'))
+        self.assertEqual(hermes.unprotect_secret(blob), 'ghp_fallback_TOKEN88')
+        self.assertEqual(hermes.secret_store_for_blob(blob), 'local_secrets')
+
+    def test_is_dpapi_binding_error_detects_ctypes_message(self):
+        self.assertTrue(hermes._is_dpapi_binding_error(
+            AttributeError("function 'CryptProtectData' not found")))
+        self.assertFalse(hermes._is_dpapi_binding_error(OSError('disk full')))
 
 
 if __name__ == '__main__':

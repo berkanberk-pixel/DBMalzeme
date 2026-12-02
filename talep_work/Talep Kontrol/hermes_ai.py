@@ -66,25 +66,100 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
     _atomic_write_bytes(path, raw)
 
 
+def _dpapi_data_blob_type(ctypes_mod):
+    from ctypes import wintypes
+
+    class DATA_BLOB(ctypes_mod.Structure):
+        _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes_mod.POINTER(ctypes_mod.c_char))]
+
+    return DATA_BLOB
+
+
+def _load_crypt32(ctypes_mod):
+    """Load crypt32.dll — CryptProtectData lives here, never in advapi32."""
+    last_err: Exception | None = None
+    for name in ('crypt32.dll', 'crypt32'):
+        try:
+            return ctypes_mod.WinDLL(name, use_last_error=True)
+        except OSError as exc:
+            last_err = exc
+    # Cached CDLL handle used by ctypes.windll (same exports).
+    windll = getattr(ctypes_mod, 'windll', None)
+    crypt = getattr(windll, 'crypt32', None) if windll is not None else None
+    if crypt is not None:
+        return crypt
+    raise OSError(f'crypt32.dll yüklenemedi: {last_err}')
+
+
+def _resolve_crypt_proc(ctypes_mod, crypt32, export_name: str):
+    """Resolve CryptProtectData / CryptUnprotectData with argtypes.
+
+    Prefer WinDLL attribute, then GetProcAddress — some embeddable Python
+    builds raise AttributeError: function 'CryptProtectData' not found on a
+    bare attribute lookup even when the export exists.
+    """
+    from ctypes import wintypes
+
+    DATA_BLOB = _dpapi_data_blob_type(ctypes_mod)
+    if export_name == 'CryptProtectData':
+        argtypes = [
+            ctypes_mod.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes_mod.POINTER(DATA_BLOB),
+            ctypes_mod.c_void_p, ctypes_mod.c_void_p, wintypes.DWORD, ctypes_mod.POINTER(DATA_BLOB),
+        ]
+    elif export_name == 'CryptUnprotectData':
+        argtypes = [
+            ctypes_mod.POINTER(DATA_BLOB), ctypes_mod.POINTER(wintypes.LPWSTR),
+            ctypes_mod.POINTER(DATA_BLOB), ctypes_mod.c_void_p, ctypes_mod.c_void_p,
+            wintypes.DWORD, ctypes_mod.POINTER(DATA_BLOB),
+        ]
+    else:
+        raise ValueError(f'DPAPI export desteklenmiyor: {export_name}')
+
+    proto = ctypes_mod.WINFUNCTYPE(wintypes.BOOL, *argtypes)
+    fn = getattr(crypt32, export_name, None)
+    if fn is not None:
+        try:
+            fn.argtypes = argtypes
+            fn.restype = wintypes.BOOL
+            return fn, DATA_BLOB
+        except Exception:
+            fn = None
+
+    kernel = ctypes_mod.WinDLL('kernel32', use_last_error=True)
+    get_proc = kernel.GetProcAddress
+    get_proc.argtypes = [wintypes.HMODULE, ctypes_mod.c_char_p]
+    get_proc.restype = ctypes_mod.c_void_p
+    handle = getattr(crypt32, '_handle', None)
+    if not handle:
+        raise AttributeError(f"function '{export_name}' not found")
+    addr = get_proc(handle, export_name.encode('ascii'))
+    if not addr:
+        raise AttributeError(f"function '{export_name}' not found")
+    return proto(addr), DATA_BLOB
+
+
+def _dpapi_local_free(ctypes_mod):
+    kernel = ctypes_mod.WinDLL('kernel32', use_last_error=True)
+    local_free = kernel.LocalFree
+    local_free.argtypes = [ctypes_mod.c_void_p]
+    local_free.restype = ctypes_mod.c_void_p
+    return local_free
+
+
+def _is_dpapi_binding_error(exc: BaseException) -> bool:
+    msg = str(exc or '').casefold()
+    if isinstance(exc, AttributeError):
+        return True
+    return 'cryptprotectdata' in msg or 'cryptunprotectdata' in msg or 'crypt32' in msg
+
+
 def _dpapi_protect(plain: bytes) -> bytes:
     # CryptProtectData / CryptUnprotectData live in crypt32.dll (not advapi32).
     import ctypes
-    from ctypes import wintypes
 
-    class DATA_BLOB(ctypes.Structure):
-        _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
-
-    crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
-    crypt_protect = crypt32.CryptProtectData
-    crypt_protect.argtypes = [
-        ctypes.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes.POINTER(DATA_BLOB),
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),
-    ]
-    crypt_protect.restype = wintypes.BOOL
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    local_free = kernel.LocalFree
-    local_free.argtypes = [ctypes.c_void_p]
-    local_free.restype = ctypes.c_void_p
+    crypt32 = _load_crypt32(ctypes)
+    crypt_protect, DATA_BLOB = _resolve_crypt_proc(ctypes, crypt32, 'CryptProtectData')
+    local_free = _dpapi_local_free(ctypes)
 
     buf = ctypes.create_string_buffer(plain)
     inp = DATA_BLOB(len(plain), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
@@ -100,22 +175,10 @@ def _dpapi_protect(plain: bytes) -> bytes:
 def _dpapi_unprotect(blob: bytes) -> bytes:
     # CryptProtectData / CryptUnprotectData live in crypt32.dll (not advapi32).
     import ctypes
-    from ctypes import wintypes
 
-    class DATA_BLOB(ctypes.Structure):
-        _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
-
-    crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
-    crypt_unprotect = crypt32.CryptUnprotectData
-    crypt_unprotect.argtypes = [
-        ctypes.POINTER(DATA_BLOB), ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(DATA_BLOB),
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),
-    ]
-    crypt_unprotect.restype = wintypes.BOOL
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    local_free = kernel.LocalFree
-    local_free.argtypes = [ctypes.c_void_p]
-    local_free.restype = ctypes.c_void_p
+    crypt32 = _load_crypt32(ctypes)
+    crypt_unprotect, DATA_BLOB = _resolve_crypt_proc(ctypes, crypt32, 'CryptUnprotectData')
+    local_free = _dpapi_local_free(ctypes)
 
     buf = ctypes.create_string_buffer(blob)
     inp = DATA_BLOB(len(blob), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
@@ -158,7 +221,14 @@ def _local_unprotect(blob: bytes) -> bytes:
 def protect_secret(plain: str) -> bytes:
     raw = plain.encode('utf-8')
     if sys.platform == 'win32':
-        return b'DPAPI' + _dpapi_protect(raw)
+        try:
+            return b'DPAPI' + _dpapi_protect(raw)
+        except Exception as exc:
+            # Binding/export failures must not block GitHub PAT / Hermes key save.
+            # Fall back to machine-local pad (still never written to UNC/config).
+            if _is_dpapi_binding_error(exc):
+                return _local_protect(raw)
+            raise
     return _local_protect(raw)
 
 
@@ -168,6 +238,26 @@ def unprotect_secret(blob: bytes) -> str:
             raise OSError('DPAPI sır yalnız Windows oturumunda açılır')
         return _dpapi_unprotect(blob[5:]).decode('utf-8')
     return _local_unprotect(blob).decode('utf-8')
+
+
+def secret_store_for_blob(blob: bytes | None = None) -> str:
+    """Report which on-disk scheme a secret uses (or the platform default)."""
+    if blob:
+        if blob.startswith(b'DPAPI'):
+            return 'dpapi'
+        if blob.startswith(b'LOC1'):
+            return 'local_secrets'
+    return 'dpapi' if sys.platform == 'win32' else 'local_secrets'
+
+
+def read_secret_store(root: Path | None = None) -> str:
+    path = secret_blob_path(root)
+    if not path.is_file():
+        return secret_store_for_blob(None)
+    try:
+        return secret_store_for_blob(path.read_bytes()[:8])
+    except OSError:
+        return secret_store_for_blob(None)
 
 
 def secret_hint(plain: str) -> str:
@@ -189,7 +279,7 @@ def default_profile() -> dict:
         'timeoutSec': 20,
         'hasSecret': False,
         'secretHint': '',
-        'secretStore': 'dpapi' if sys.platform == 'win32' else 'local_secrets',
+        'secretStore': secret_store_for_blob(None),
         'lastTestUtc': '',
         'lastTestOk': None,
         'lastTestMessage': '',
@@ -202,11 +292,13 @@ def load_profile(root: Path | None = None) -> dict:
     base = default_profile()
     if not path.is_file():
         base['hasSecret'] = secret_blob_path(root).is_file()
+        base['secretStore'] = read_secret_store(root)
         return base
     try:
         data = json.loads(path.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         base['hasSecret'] = secret_blob_path(root).is_file()
+        base['secretStore'] = read_secret_store(root)
         return base
     if not isinstance(data, dict):
         return base
@@ -215,7 +307,7 @@ def load_profile(root: Path | None = None) -> dict:
     out.pop('apiKey', None)
     out.pop('api_key', None)
     out['hasSecret'] = secret_blob_path(root).is_file()
-    out['secretStore'] = 'dpapi' if sys.platform == 'win32' else 'local_secrets'
+    out['secretStore'] = read_secret_store(root)
     out['timeoutSec'] = max(5, min(120, int(out.get('timeoutSec') or 20)))
     return out
 
@@ -283,7 +375,7 @@ def save_profile(payload: dict, *, root: Path | None = None, api_key: str | None
         'timeoutSec': timeout,
         'hasSecret': has_secret,
         'secretHint': hint if has_secret else '',
-        'secretStore': 'dpapi' if sys.platform == 'win32' else 'local_secrets',
+        'secretStore': read_secret_store(root),
         'lastTestUtc': current.get('lastTestUtc') or '',
         'lastTestOk': current.get('lastTestOk'),
         'lastTestMessage': current.get('lastTestMessage') or '',

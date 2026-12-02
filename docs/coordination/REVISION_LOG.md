@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## AKTIF-GH-003 — 2026-12-02 — GitHub PAT DPAPI: crypt32 GetProcAddress + local fallback
+
+- Halit / DTK-40: #27 (crypt32) main’de ve Release `aktif-talep-784bbc631dcee694` içinde; kullanıcı hâlâ `function 'CryptProtectData' not found` görüyor → büyük olasılıkla UNC/istemci eski Aktif (`talep-b3073d…` advapi32) veya kırılgan ctypes attribute lookup.
+- Düzeltme: `hermes_ai` crypt32’yi `crypt32.dll` + `GetProcAddress` ile çözümler; bağlama hatasında Windows’ta `LOC1` local pad’e düşer (UNC/config’e yazılmaz). GitHub PAT aynı `protect_secret` yolunu kullanır.
+- Dağıtım: istemci `otomatik_guncelleyici` → UNC `9-Uygulama\Aktif\manifest.json` SHA/`release_id` vs `%LOCALAPPDATA%\TalepKontrol\Guncelleme\son_kurulum.json` + kurulu `config.json`. Ops: `Sync-AktifFromGitHub.ps1` (env token; uygulama içi PAT gerekmez).
+- Test: `test_hermes_ai_panel` (crypt32/GetProcAddress + fallback) + github secret roundtrip.
+- PR branch: `cursor/github-pat-dpapi-robust-edc2`.
+
 ## DEPO-BIRIM-001 — 2026-12-02 — Kaynak-hedef depo/birim + UI birim (5100142615)
 
 - Halit / DTK-39: Kontrol Et toast `…5100142615: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı`; UI’da birim boş.
