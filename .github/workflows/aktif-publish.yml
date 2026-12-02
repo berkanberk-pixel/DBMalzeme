@@ -1,0 +1,171 @@
+name: Aktif auto-publish
+
+# On merge to main: build TalepKontrol.zip + manifest, upload a GitHub Release.
+# Corporate UNC \\cedas.com\...\9-Uygulama\Aktif is not reachable from github-hosted
+# runners. Prefer either:
+#   A) self-hosted Windows runner (job publish-unc), or
+#   B) scheduled Sync-AktifFromGitHub.ps1 on a domain machine.
+# Clients keep using mevcut otomatik_guncelleyici (no per-machine GitHub).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "talep_work/Talep Kontrol/**"
+      - "tools/aktif_publish/**"
+      - "Yonetim/yayin_yonetimi.py"
+      - ".github/workflows/aktif-publish.yml"
+      - "Aktif/manifest.json"
+      - "Aktif/Paketler/**"
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "manifest.notes override"
+        required: false
+        default: ""
+      publish_unc:
+        description: "Also run UNC publish job (needs self-hosted runner)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aktif-publish-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Aktif zip + manifest
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.build.outputs.release_id }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+      size_bytes: ${{ steps.build.outputs.size_bytes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build package
+        id: build
+        env:
+          NOTES_INPUT: ${{ github.event.inputs.notes }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          NOTES="${NOTES_INPUT:-}"
+          if [ -z "$NOTES" ]; then
+            NOTES="CI auto-publish ${SHORT_SHA}"
+          fi
+          BUILD="ci-${SHORT_SHA}"
+          python tools/aktif_publish/build_aktif_package.py \
+            --build "$BUILD" \
+            --notes "$NOTES" \
+            --published-by "github-actions:${GITHUB_SHA}" \
+            --json-out "$RUNNER_TEMP/aktif-build.json"
+          python - <<'PY'
+          import json, os, pathlib
+          data = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"]).joinpath("aktif-build.json").read_text(encoding="utf-8"))
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"release_id={data['release_id']}\n")
+              fh.write(f"sha256={data['sha256']}\n")
+              fh.write(f"size_bytes={data['size_bytes']}\n")
+          print(json.dumps(data["manifest"], indent=2, ensure_ascii=False))
+          PY
+
+      - name: Upload Aktif artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aktif-${{ steps.build.outputs.release_id }}
+          path: |
+            Aktif/manifest.json
+            Aktif/Paketler/${{ steps.build.outputs.release_id }}/TalepKontrol.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.build.outputs.release_id }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+          SIZE_BYTES: ${{ steps.build.outputs.size_bytes }}
+        run: |
+          set -euo pipefail
+          TAG="aktif-${RELEASE_ID}"
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          Automatic Aktif package from \`${GITHUB_SHA}\`.
+
+          - release_id: \`${RELEASE_ID}\`
+          - sha256: \`${SHA256}\`
+          - size_bytes: \`${SIZE_BYTES}\`
+
+          UNC publish is **not** done by github-hosted runners.
+          On a domain machine:
+
+          \`\`\`powershell
+          powershell -File tools\\aktif_publish\\Sync-AktifFromGitHub.ps1 -PruneOldPackages
+          \`\`\`
+
+          Or enable the self-hosted \`publish-unc\` job (see docs/aktif-publish/README.md).
+          EOF
+          gh release create "$TAG" \
+            --title "Aktif ${RELEASE_ID}" \
+            --notes-file "$NOTES_FILE" \
+            "Aktif/manifest.json" \
+            "Aktif/Paketler/${RELEASE_ID}/TalepKontrol.zip"
+
+  publish-unc:
+    name: Publish to UNC (self-hosted)
+    needs: build
+    if: >
+      (github.event_name == 'workflow_dispatch' && inputs.publish_unc == true)
+      || vars.AKTIF_UNC_SELF_HOSTED == 'true'
+    runs-on: [self-hosted, Windows, cedas]
+    steps:
+      - name: Checkout sync scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            tools/aktif_publish
+            talep_work/Talep Kontrol/config.json
+          sparse-checkout-cone-mode: false
+
+      - name: Download Aktif artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aktif-${{ needs.build.outputs.release_id }}
+          path: _aktif_artifact
+
+      - name: Sync to UNC
+        shell: pwsh
+        env:
+          AKTIF_UNC_ROOT: ${{ vars.AKTIF_UNC_ROOT }}
+        run: |
+          $dest = $env:AKTIF_UNC_ROOT
+          if ([string]::IsNullOrWhiteSpace($dest)) {
+            $dest = ""
+          }
+          $src = Join-Path $PWD "_aktif_artifact"
+          # Artifact layout may be flat or nested; normalize to Aktif/
+          $manifest = Get-ChildItem -Path $src -Recurse -Filter manifest.json | Select-Object -First 1
+          if (-not $manifest) { throw "manifest.json artifact içinde yok" }
+          $aktifRoot = $manifest.Directory.FullName
+          $args = @{
+            SourceAktif = $aktifRoot
+            PruneOldPackages = $true
+          }
+          if (-not [string]::IsNullOrWhiteSpace($dest)) {
+            $args.DestinationAktif = $dest
+          }
+          & .\tools\aktif_publish\Sync-AktifToUnc.ps1 @args
