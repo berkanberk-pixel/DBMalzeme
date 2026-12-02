@@ -44,6 +44,7 @@ import source_row_diff
 import revision_runtime
 import http_source_adapter
 import hermes_ai
+import github_aktif_pull
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -2100,6 +2101,11 @@ def hermes_require_admin():
         raise PermissionError('Hermes AI paneli yalnız yönetici hesabına açıktır.')
 
 
+def aktif_github_require_admin():
+    if not aktif_admin_allowed():
+        raise PermissionError('Aktif GitHub çekme paneli yalnız yönetici hesabına açıktır.')
+
+
 def _aktif_share_roots(cfg=None):
     cfg = cfg if isinstance(cfg, dict) else load_config()
     share = str(cfg.get('update_share') or '').strip()
@@ -2153,17 +2159,18 @@ def aktif_admin_snapshot(*, verify_zip: bool = False):
         'verify': None,
         'reachable': False,
         'copyInstructions': [],
+        'githubPull': github_aktif_pull.public_status(),
         'notes': [
-            'UNC «yayınla» bu panelde yok — dış Yönetim Paneli / ACL sonrası.',
-            'Canlı dosya swap yok; istemci banner veya açılışta kurar.',
+            '«GitHub’dan çek» UNC ↔ GitHub aktif-* Release karşılaştırır; daha yeni olan UNC’ye yazılır.',
+            'Yerel kurulum mevcut package-update / banner yolunu kullanır (canlı swap yok).',
             'Ana menüde ayrı «Yönetim» grubu yoktur.',
         ],
     }
     out['copyInstructions'] = [
-        '1) Yeni TalepKontrol.zip dosyasını ağda `...\\9-Uygulama\\Aktif\\Paketler\\<release_id>\\TalepKontrol.zip` yoluna kopyalayın.',
-        '2) Aynı klasör ağacında `Aktif\\manifest.json` içindeki release_id, package, sha256 ve size_bytes alanlarını güncelleyin.',
-        '3) Bu panelde «ZIP doğrula» ile SHA/boyut eşleşmesini okuyun (yazma yok).',
-        '4) İstemciler açılışta veya güncelleme banner’ından kurar; canlı swap yapılmaz.',
+        '1) (Tercih) Bu panelde GitHub PAT kaydedip «Kontrol et / çek» — UNC ve GitHub’dan yenisi seçilir.',
+        '2) Elle: TalepKontrol.zip → `...\\9-Uygulama\\Aktif\\Paketler\\<release_id>\\TalepKontrol.zip`.',
+        '3) Elle: `Aktif\\manifest.json` release_id, package, sha256, size_bytes güncelleyin.',
+        '4) «ZIP doğrula» ile SHA/boyut okuyun; istemciler açılışta veya banner’dan kurar.',
         '5) Ortak yazılabilir SQLite ve ayrı uygulama sunucusu kullanılmaz.',
     ]
     if publish_root:
@@ -2247,12 +2254,53 @@ def aktif_admin_snapshot(*, verify_zip: bool = False):
                     except Exception as exc:
                         verify['error'] = f'ZIP doğrulanamadı: {exc}'
             out['verify'] = verify
+        # Attach last dual-source compare summary if present (no network call here).
+        try:
+            last_path = github_aktif_pull.last_result_path()
+            if last_path.is_file():
+                out['githubLastCompare'] = json.loads(last_path.read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            out['githubLastCompare'] = None
         return out
     except PermissionError:
         raise
     except Exception as exc:
         out['error'] = str(exc)
         return out
+
+
+def aktif_github_compare_only():
+    """Role-gated: compare UNC Aktif vs latest GitHub aktif-* (no UNC write)."""
+    aktif_github_require_admin()
+    share, aktif_root, _publish = _aktif_share_roots()
+    result = github_aktif_pull.compare_sources(aktif_root=aktif_root, download_for_compare=False)
+    return {
+        **github_aktif_pull.public_status(),
+        'compare': github_aktif_pull.public_compare(result),
+    }
+
+
+def aktif_github_pull_and_prepare(*, force_github: bool = False, dry_run: bool = False):
+    """Compare UNC vs GitHub, sync newer (or forced GitHub) onto UNC, then report package-update status.
+
+    Local file swap is not performed here — returns packageUpdate so UI can call existing apply.
+    """
+    aktif_github_require_admin()
+    share, aktif_root, _publish = _aktif_share_roots()
+    sync_result = github_aktif_pull.check_and_sync(
+        aktif_root=aktif_root,
+        force_github=force_github,
+        dry_run=dry_run,
+    )
+    # Re-read UNC-facing update status after optional sync.
+    update = package_update_status(write_marker=True)
+    return {
+        **github_aktif_pull.public_status(),
+        'compare': github_aktif_pull.public_compare(sync_result),
+        'packageUpdate': update,
+        'message': sync_result.get('message') or '',
+        'synced': bool(sync_result.get('synced')),
+    }
 
 
 def package_update_schedule_apply(*, shutdown_callback=None):
@@ -6635,6 +6683,64 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
             except Exception as exc:
                 return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/aktif-admin/github-config':
+            try:
+                aktif_github_require_admin()
+                payload=self._read_json(max_bytes=64*1024) or {}
+                token=payload.pop('token', None)
+                if token is None:
+                    token=payload.pop('pat', None)
+                if token is None:
+                    token=payload.pop('apiKey', None)
+                return self._send_json({'ok':True,**github_aktif_pull.save_profile(payload, token=token)})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/aktif-admin/github-clear-secret':
+            try:
+                aktif_github_require_admin()
+                try:self._read_json(max_bytes=4096)
+                except Exception:pass
+                cur=github_aktif_pull.load_profile()
+                return self._send_json({'ok':True,**github_aktif_pull.save_profile({
+                    'repo':cur.get('repo'),
+                    'pruneOldPackages':cur.get('pruneOldPackages', True),
+                    'clearSecret':True,
+                })})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/aktif-admin/github-compare':
+            try:
+                aktif_github_require_admin()
+                try:self._read_json(max_bytes=4096)
+                except Exception:pass
+                return self._send_json({'ok':True,**aktif_github_compare_only()})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/aktif-admin/github-pull':
+            try:
+                aktif_github_require_admin()
+                payload={}
+                try:payload=self._read_json(max_bytes=64*1024) or {}
+                except Exception:payload={}
+                force=bool(payload.get('forceGithub') or payload.get('force_github') or payload.get('force'))
+                dry=bool(payload.get('dryRun') or payload.get('dry_run'))
+                return self._send_json({'ok':True,**aktif_github_pull_and_prepare(force_github=force, dry_run=dry)})
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path=='/api/source-select-file':
             try:
                 payload=self._read_json(max_bytes=64*1024);result=stage_source_file(payload.get('source'),user_context().get('login') or 'DATA_MANAGER')
@@ -6789,7 +6895,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True, 'hermesAiPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True, 'aktifGithubPull': True, 'hermesAiPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
         if route == '/api/package-update/status':
             try:
                 q=urllib.parse.parse_qs(parsed.query)

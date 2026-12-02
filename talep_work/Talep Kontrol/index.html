@@ -1136,7 +1136,7 @@
             <div class="dashboard-card-head operations-head-actions">
               <div>
                 <h3>Aktif paket (yönetici)</h3>
-                <p class="muted">Ağ Aktif manifest + Paketler listesi + yerel son_kurulum. Salt okuma; UNC yayın ve canlı swap yok. Ana menüde «Yönetim» yok.</p>
+                <p class="muted">UNC Aktif ↔ GitHub <code>aktif-*</code> Release karşılaştırılır; daha yeni olan UNC’ye yazılır. Yerel kurulum mevcut package-update yolunu kullanır (canlı swap yok). Ana menüde «Yönetim» yok.</p>
               </div>
               <div class="data-prep-actions">
                 <button id="dcAktifAdminRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
@@ -1151,6 +1151,36 @@
               <div class="dc-aktif-card"><span>son_kurulum</span><strong id="dcAktifReceiptRelease">—</strong><small id="dcAktifReceiptWhen">—</small></div>
               <div class="dc-aktif-card"><span>ZIP doğrulama</span><strong id="dcAktifVerifyState">—</strong><small id="dcAktifVerifyDetail">Henüz çalıştırılmadı</small></div>
             </div>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head operations-head-actions">
+              <div>
+                <h3>GitHub’dan çek</h3>
+                <p class="muted">PAT yalnız bu PC’de DPAPI/Secrets (Hermes gibi). Karşılaştırma: published_at / sha256 / release_id — GitHub-only değil.</p>
+              </div>
+              <div class="data-prep-actions">
+                <button id="dcAktifGhCompareBtn" class="btn btn-ghost" type="button">Karşılaştır</button>
+                <button id="dcAktifGhPullBtn" class="btn btn-primary" type="button">Kontrol et / çek</button>
+                <button id="dcAktifGhForceBtn" class="btn btn-ghost" type="button">GitHub’ı zorla yaz</button>
+              </div>
+            </div>
+            <div class="user-resp-form" style="margin-top:12px">
+              <label style="min-width:280px"><span>Repo (owner/name)</span><input id="dcAktifGhRepo" type="text" placeholder="berkanberk-pixel/DBMalzeme" autocomplete="off"></label>
+              <label><span>Eski paketleri temizle</span>
+                <select id="dcAktifGhPrune"><option value="true">Evet</option><option value="false">Hayır</option></select>
+              </label>
+              <label style="min-width:240px"><span>GitHub PAT</span><input id="dcAktifGhToken" type="password" placeholder="Yalnız kaydetmek için yazın" autocomplete="new-password"></label>
+              <button id="dcAktifGhSaveBtn" class="btn btn-primary" type="button">Jetonu kaydet</button>
+              <button id="dcAktifGhClearBtn" class="btn btn-ghost" type="button">Jetonu sil</button>
+            </div>
+            <p class="muted" style="margin-top:10px">Kayıttan sonra jeton forma geri yazılmaz. UI’da en fazla son 4 karakter ipucu. Contents:Read yeterli; SMB şifresi istenmez.</p>
+            <div class="dc-aktif-grid" style="margin-top:12px">
+              <div class="dc-aktif-card"><span>Jeton</span><strong id="dcAktifGhSecretState">—</strong><small id="dcAktifGhSecretHint">ipucu —</small></div>
+              <div class="dc-aktif-card"><span>Tercih</span><strong id="dcAktifGhPreferred">—</strong><small id="dcAktifGhReason">—</small></div>
+              <div class="dc-aktif-card"><span>GitHub release</span><strong id="dcAktifGhRelease">—</strong><small id="dcAktifGhPublished">—</small></div>
+              <div class="dc-aktif-card"><span>Depo</span><strong id="dcAktifGhStore">—</strong><small id="dcAktifGhRepoView">—</small></div>
+            </div>
+            <pre id="dcAktifGhDetail" class="package-update-detail" aria-live="polite">GitHub karşılaştırması henüz yok.</pre>
           </article>
           <article class="panel dashboard-card">
             <div class="dashboard-card-head"><div><h3>Manifest</h3><p class="muted">update_share / Aktif\\manifest.json (okuma).</p></div></div>

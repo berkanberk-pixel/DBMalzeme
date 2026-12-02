@@ -4433,6 +4433,40 @@ async function syncHttpApiNow(){
   }catch(e){toast('HTTP sync hatası: '+e.message,'error',7000)}
   finally{if(btn)btn.disabled=false}
 }
+function renderAktifGithubPull(gh, compare){
+  const st=gh||{};
+  const cmp=compare||aktifAdminState.compare||null;
+  if($('#dcAktifGhRepo')&&document.activeElement!==$('#dcAktifGhRepo'))$('#dcAktifGhRepo').value=st.repo||'berkanberk-pixel/DBMalzeme';
+  if($('#dcAktifGhPrune'))$('#dcAktifGhPrune').value=st.pruneOldPackages===false?'false':'true';
+  if($('#dcAktifGhToken'))$('#dcAktifGhToken').value='';
+  if($('#dcAktifGhSecretState'))$('#dcAktifGhSecretState').textContent=st.hasSecret?'Kayıtlı':'Yok';
+  if($('#dcAktifGhSecretHint'))$('#dcAktifGhSecretHint').textContent=st.hasSecret?(st.secretHint?('…'+st.secretHint):'ipucu gizli'):'ipucu yok';
+  if($('#dcAktifGhStore'))$('#dcAktifGhStore').textContent=st.secretStore||'—';
+  if($('#dcAktifGhRepoView'))$('#dcAktifGhRepoView').textContent=st.repo||'—';
+  const preferred=cmp?.preferred||st.lastPreferred||'—';
+  const reason=cmp?.reason||'';
+  if($('#dcAktifGhPreferred'))$('#dcAktifGhPreferred').textContent=preferred;
+  if($('#dcAktifGhReason'))$('#dcAktifGhReason').textContent=reason||(st.lastMessage?String(st.lastMessage).slice(0,80):'—');
+  if($('#dcAktifGhRelease'))$('#dcAktifGhRelease').textContent=cmp?.github?.releaseId||st.lastSyncedReleaseId||'—';
+  if($('#dcAktifGhPublished'))$('#dcAktifGhPublished').textContent=cmp?.github?.publishedAt?dcFormatTime(cmp.github.publishedAt):(st.lastCompareUtc?dcFormatTime(st.lastCompareUtc):'—');
+  if($('#dcAktifGhDetail')){
+    const u=cmp?.unc||{};
+    const g=cmp?.github||{};
+    const lines=[
+      'repo        : '+(st.repo||'—'),
+      'jeton       : '+(st.hasSecret?('var ('+(st.secretStore||'?')+')'):'yok'),
+      'UNC release : '+(u.releaseId||'—')+'  sha '+(u.sha256?u.sha256.slice(0,16)+'…':'—'),
+      'UNC published: '+(u.publishedAt||'—')+(u.error?('  ERR '+u.error):''),
+      'GH  release : '+(g.releaseId||'—')+'  tag '+(g.tag||'—'),
+      'GH  sha     : '+(g.sha256?g.sha256.slice(0,16)+'…':'—'),
+      'GH  published: '+(g.publishedAt||'—')+(g.error?('  ERR '+g.error):''),
+      'karar       : '+(cmp?.preferred||st.lastPreferred||'—')+' ('+(cmp?.reason||'—')+')',
+      'mesaj       : '+(cmp?.message||st.lastMessage||'—'),
+      'UNC yazıldı : '+(cmp?.synced?'evet':'hayır'),
+    ];
+    $('#dcAktifGhDetail').textContent=lines.join('\n');
+  }
+}
 function renderAktifAdminPane(data){
   const st=data||aktifAdminState.data||{};
   const status=$('#dcAktifAdminStatus');
@@ -4490,6 +4524,9 @@ function renderAktifAdminPane(data){
     const steps=st.copyInstructions||[];
     $('#dcAktifCopySteps').innerHTML=steps.length?steps.map(s=>`<li>${esc(s)}</li>`).join(''):'<li>Talimat yok.</li>';
   }
+  const gh=st.githubPull||{};
+  if(st.githubLastCompare)aktifAdminState.compare={...st.githubLastCompare, message:st.githubLastCompare.message};
+  renderAktifGithubPull(gh, aktifAdminState.compare);
 }
 async function loadAktifAdminPane(verify){
   syncAktifAdminTabVisibility();
@@ -4525,6 +4562,59 @@ async function refreshAktifAdminLocalIndex(){
       ?'Tarama bitti; indeks arka planda güncelleniyor.'
       :'Yerel kaynaklar yenilendi.','success',5500);
   }catch(e){toast('Yerel indeks yenileme: '+e.message,'error',7000)}
+  finally{if(btn)btn.disabled=false}
+}
+async function saveAktifGithubConfig(){
+  const token=String($('#dcAktifGhToken')?.value||'');
+  const payload={
+    repo:String($('#dcAktifGhRepo')?.value||'').trim()||'berkanberk-pixel/DBMalzeme',
+    pruneOldPackages:$('#dcAktifGhPrune')?.value!=='false'
+  };
+  if(token)payload.token=token;
+  const data=await fetchApiJson('/api/data-center/aktif-admin/github-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},20000);
+  if(aktifAdminState.data)aktifAdminState.data.githubPull=data;
+  renderAktifGithubPull(data, aktifAdminState.compare);
+  toast(token?'GitHub jetonu kaydedildi (DPAPI/Secrets).':'GitHub Aktif ayarları kaydedildi.','success',5500);
+}
+async function clearAktifGithubSecret(){
+  if(!confirm('Bu PC’deki GitHub PAT silinsin mi?'))return;
+  const data=await fetchApiJson('/api/data-center/aktif-admin/github-clear-secret',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},15000);
+  if(aktifAdminState.data)aktifAdminState.data.githubPull=data;
+  renderAktifGithubPull(data, aktifAdminState.compare);
+  toast('GitHub jetonu silindi.','info',5000);
+}
+async function compareAktifGithub(){
+  const btn=$('#dcAktifGhCompareBtn');if(btn)btn.disabled=true;
+  try{
+    const data=await fetchApiJson('/api/data-center/aktif-admin/github-compare',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},90000);
+    aktifAdminState.compare=data.compare||null;
+    if(aktifAdminState.data)aktifAdminState.data.githubPull=data;
+    renderAktifGithubPull(data, data.compare);
+    toast('UNC ↔ GitHub karşılaştırıldı: '+(data.compare?.preferred||'?'),'info',6000);
+  }catch(e){toast('Karşılaştırma: '+e.message,'error',7500)}
+  finally{if(btn)btn.disabled=false}
+}
+async function pullAktifFromGithub(force){
+  if(force&&!confirm('GitHub paketi UNC’ye zorla yazılsın mı? (UNC daha yeni olsa bile)'))return;
+  const btn=force?$('#dcAktifGhForceBtn'):$('#dcAktifGhPullBtn');
+  if(btn)btn.disabled=true;
+  try{
+    toast(force?'GitHub → UNC zorlanıyor…':'UNC ↔ GitHub kontrol / çekme…','info',4500);
+    const data=await fetchApiJson('/api/data-center/aktif-admin/github-pull',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({forceGithub:!!force})
+    },300000);
+    aktifAdminState.compare=data.compare||null;
+    if(aktifAdminState.data)aktifAdminState.data.githubPull=data;
+    renderAktifGithubPull(data, data.compare);
+    await loadAktifAdminPane(false);
+    const upd=data.packageUpdate||{};
+    toast(data.message||('Tercih: '+(data.compare?.preferred||'?')),data.synced?'success':'info',8000);
+    if(upd.updateAvailable&&upd.reason==='guncelleme_hazir'){
+      toast('UNC güncel paket hazır — banner veya «Güncelle & yeniden başlat» ile yerel kurulum.','success',9000);
+      try{await checkPackageUpdateStatus({mark:true,quiet:false,notify:true})}catch(_e){}
+    }
+  }catch(e){toast('GitHub çekme: '+e.message,'error',8000)}
   finally{if(btn)btn.disabled=false}
 }
 function renderHermesAiPane(data){
@@ -4719,6 +4809,11 @@ function initEvents(){
   if($('#dcAktifAdminRefreshBtn'))$('#dcAktifAdminRefreshBtn').onclick=()=>loadAktifAdminPane(false);
   if($('#dcAktifAdminVerifyBtn'))$('#dcAktifAdminVerifyBtn').onclick=()=>loadAktifAdminPane(true);
   if($('#dcAktifAdminIndexBtn'))$('#dcAktifAdminIndexBtn').onclick=refreshAktifAdminLocalIndex;
+  if($('#dcAktifGhSaveBtn'))$('#dcAktifGhSaveBtn').onclick=async()=>{try{await saveAktifGithubConfig()}catch(e){toast('GitHub jeton kayıt: '+e.message,'error',7000)}};
+  if($('#dcAktifGhClearBtn'))$('#dcAktifGhClearBtn').onclick=async()=>{try{await clearAktifGithubSecret()}catch(e){toast('GitHub jeton silme: '+e.message,'error',7000)}};
+  if($('#dcAktifGhCompareBtn'))$('#dcAktifGhCompareBtn').onclick=()=>compareAktifGithub();
+  if($('#dcAktifGhPullBtn'))$('#dcAktifGhPullBtn').onclick=()=>pullAktifFromGithub(false);
+  if($('#dcAktifGhForceBtn'))$('#dcAktifGhForceBtn').onclick=()=>pullAktifFromGithub(true);
   if($('#dcHermesRefreshBtn'))$('#dcHermesRefreshBtn').onclick=()=>loadHermesAiPane();
   if($('#dcHermesTestBtn'))$('#dcHermesTestBtn').onclick=()=>testHermesAiConnection();
   if($('#dcHermesSaveBtn'))$('#dcHermesSaveBtn').onclick=async()=>{try{await saveHermesAiPane()}catch(e){toast('Hermes kayıt hatası: '+e.message,'error',7000)}};

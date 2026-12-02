@@ -19,6 +19,7 @@ class AktifAdminPanelTests(unittest.TestCase):
         self.assertIn('data-dc-tab="aktifAdmin"', html)
         self.assertIn('id="dcAktifAdminPane"', html)
         self.assertIn('dcAktifAdminVerifyBtn', html)
+        self.assertIn('dcAktifGhPullBtn', html)
         self.assertIn('Kopya talimatı', html)
         self.assertNotIn('data-view="yonetim"', html)
         js = (ROOT / 'app.js').read_text(encoding='utf-8')
