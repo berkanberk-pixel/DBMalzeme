@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## AKTIF-PUB-001 — 2026-12-02 — GitHub Aktif otomatik yayın hattı
+
+- Halit: manuel GitHub ZIP indirmeyi bırak; `main` sonrası Aktif zip+manifest → UNC `9-Uygulama\Aktif`; istemci `otomatik_guncelleyici` aynı kalsın.
+- Repo: `tools/aktif_publish/build_aktif_package.py` (önceki ZIP overlay + `yayin_yonetimi.validate_zip`); `Sync-AktifToUnc.ps1`; `Sync-AktifFromGitHub.ps1`.
+- CI: `.github/workflows/aktif-publish.yml` — `main` push → artifact + Release `aktif-<release_id>`; UNC job yalnız self-hosted `Windows`/`cedas` veya ops çekme betiği (cloud runner UNC’ye erişemez).
+- Docs: `docs/aktif-publish/README.md`. Test: `tests.test_build_aktif_package`.
+- Uygulama iş kuralı değişmedi; dağıtım otomasyonu.
+
 ## F010-KESIF-001 — 2026-12-01 — MB51 fiili keşif kalanından düşülür
 
 - Halit: «kalan keşifi neden hesaplamıyor» → F-010 onayı: MB51 gerçekleşenleri bakiyeden düş.
