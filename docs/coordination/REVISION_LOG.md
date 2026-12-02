@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## DEPO-BIRIM-001 — 2026-12-02 — Kaynak-hedef depo/birim + UI birim (5100142615)
+
+- Halit / DTK-39: Kontrol Et toast `…5100142615: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı`; UI’da birim boş.
+- Kök neden: F-010 `depot_discovery_issued` → STOCK_LEDGER MB51 için `scope_from_reservation` (1) ZMM048 birimi boşken `''`≠`AD` ayrı kapsam; (2) tamamlanmış rezervasyon ZMM048’den düşünce 0 kapsam → tüm keşif fiili fail-closed. UI ZMM048 `Giriş ölçü birimi` boşken MB52/SITE yedeği yoktu.
+- Düzeltme: boş ZMM048 birimi → tekil MB52; ZMM048 yokken bilinen hedef + tek diğer stok bacağı (`UNIQUE_STOCK_LEGS`); `app.js` `enrichEmptyReservationUoms` + UOM alias.
+- Test: `tests.test_depo_birim_dogrulama` (+ keşif/MB51 regresyon).
+- PR branch: `cursor/depo-birim-dogrulama-cc11`. İş kuralı: belirsiz çoklu stok bacağı fail-closed kalır.
+
 ## AKTIF-GH-002 — 2026-12-02 — GitHub PAT DPAPI: crypt32 bağlama düzeltmesi
 
 - Halit / DTK-38: Veri Merkezi → Aktif Paket «Jetonu kaydet» hatası: `function 'CryptProtectData' not found`.

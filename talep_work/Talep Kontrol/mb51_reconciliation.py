@@ -51,14 +51,66 @@ def header_scope(header, uom=''):
     return scope
 
 
+def master_unit(connection, material, *plants):
+    """Tekil MB52 temel birimi; boş/çoklu plant biriminde '' (fail-closed)."""
+    plants = [text(p) for p in plants if text(p)]
+    code = text(material)
+    if not code or not plants:
+        return ''
+    placeholders = ','.join('?' for _ in plants)
+    rows = connection.execute(
+        f'SELECT DISTINCT uom FROM mb52 WHERE material_code=? AND plant IN ({placeholders})',
+        (code, *plants)).fetchall()
+    units = {unit(r[0]) for r in rows if text(r[0])}
+    return units.pop() if len(units) == 1 else ''
+
+
+_SCOPE_KEYS = ('source_uy', 'source_dy', 'target_uy', 'target_dy', 'uom')
+
+
 def scope_from_reservation(connection, reservation, material):
     rows = connection.execute('''SELECT DISTINCT source_uy,source_dy,target_uy,target_dy,uom
           FROM zmm048 WHERE reservation_no=? AND material_code=?''',
           (text(reservation), text(material))).fetchall()
-    scopes = {tuple(make_scope(*tuple(row)).values()) for row in rows}
+    if not rows:
+        raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
+    # ZMM048 «Giriş ölçü birimi» sık boş; boş birimi MB52 tekil temel birimiyle doldur.
+    # Aksi halde '' ile 'AD' ayrı kapsam sayılıp keşif/MB51 doğrulaması düşer.
+    scopes = set()
+    for row in rows:
+        scope = make_scope(*tuple(row))
+        if not scope['uom']:
+            filled = master_unit(connection, material, scope['source_uy'], scope['target_uy'])
+            if filled:
+                scope['uom'] = filled
+        scopes.add(tuple(scope[k] for k in _SCOPE_KEYS))
     if len(scopes) != 1:
         raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
-    return dict(zip(('source_uy', 'source_dy', 'target_uy', 'target_dy', 'uom'), scopes.pop()))
+    return dict(zip(_SCOPE_KEYS, scopes.pop()))
+
+
+def scope_from_stock_legs(rows, target_uy, target_dy, uom):
+    """ZMM048 yokken STOCK_LEDGER: bilinen hedef + tek diğer stok bacağı = kaynak.
+
+    Keşif fiili (F-010) için: tamamlanmış rezervasyon ZMM048'den düşer ama MB51
+    stok bacakları kalır. Hedef depo biliniyorsa ve rezervasyonda tam iki stok
+    deposu varsa kaynak/hedef uydurulmaz — tek alternatif kaynak seçilir.
+    """
+    target = (text(target_uy), text(target_dy))
+    resolved = unit(uom)
+    if not all(target) or not resolved:
+        return None
+    legs = {(text(r.get('plant')), text(r.get('dy'))) for r in rows
+            if text(r.get('plant')) and text(r.get('dy'))}
+    if target not in legs:
+        return None
+    others = [leg for leg in legs if leg != target]
+    if len(others) != 1:
+        return None
+    source = others[0]
+    if not all(source) or source == target:
+        return None
+    return make_scope(source[0], source[1], target[0], target[1], resolved)
 
 
 def reconcile_rows(rows, reservation, material, approved_qty, scope):
@@ -237,11 +289,19 @@ def reconcile_connection(connection, reservation, material, approved_qty=0, scop
             elif scope.get('historicalControlId'):
                 scope.update(stockLedgerScopeVerified=True,scopeEvidence='VERIFIED_COMMITTED_RECORD_SCOPE')
             else:
-                return unknown('Teslim eden depo MB51 çıktısında yok; benzersiz rezervasyon veya doğrulanmış kayıt kapsamı gerekli.')
+                # ZMM048 düşmüş tamamlanmış nakil: yalnız stok bacakları tekil
+                # kaynak+hedef olarak sağlanan kapsamla birebir örtüşüyorsa kabul.
+                legs={(text(r.get('plant')),text(r.get('dy'))) for r in rows
+                      if text(r.get('plant')) and text(r.get('dy'))}
+                expected={(scope['source_uy'],scope['source_dy']),(scope['target_uy'],scope['target_dy'])}
+                if (all(scope.get(k) for k in _SCOPE_KEYS) and len(legs)==2 and legs==expected
+                        and (scope['source_uy'],scope['source_dy'])!=(scope['target_uy'],scope['target_dy'])):
+                    scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_STOCK_LEGS')
+                else:
+                    return unknown('Teslim eden depo MB51 çıktısında yok; benzersiz rezervasyon veya doğrulanmış kayıt kapsamı gerekli.')
             if any(r.get('uom_layout')=='MASTER_BASE_REQUIRED' for r in rows):
-                master_units={unit(r[0]) for r in connection.execute('SELECT DISTINCT uom FROM mb52 WHERE material_code=? AND plant IN (?,?)',
-                    (text(material),scope['source_uy'],scope['target_uy'])).fetchall() if text(r[0])}
-                if len(master_units)!=1 or next(iter(master_units))!=scope['uom']:
+                filled=master_unit(connection,material,scope['source_uy'],scope['target_uy'])
+                if not filled or filled!=scope['uom']:
                     return unknown('MB51 birimi yok; MB52 malzeme temel birimi tekil/eşleşir biçimde doğrulanamadı.')
                 scope['baseUnitVerified']=True
                 for r in rows:
@@ -334,7 +394,14 @@ def depot_actual(connection, material, target_uy, target_dy, uom):
             try:
                 scope = scope_from_reservation(connection, reservation, material)
             except ValueError as exc:
-                return unknown(str(exc))
+                # Tamamlanmış rezervasyon ZMM048'den silinmiş olabilir; bilinen
+                # hedef depo + tek diğer stok bacağı ile kapsamı kurtar.
+                scope = scope_from_stock_legs(rows, target_uy, target_dy, uom)
+                if not scope:
+                    return unknown(str(exc))
+            if not scope.get('uom'):
+                scope = dict(scope)
+                scope['uom'] = unit(uom)
             if (scope['target_uy'],scope['target_dy']) == target:
                 if scope['uom'] != unit(uom):
                     return unknown('MB51/rezervasyon ile keşif birimi uyuşmuyor.')

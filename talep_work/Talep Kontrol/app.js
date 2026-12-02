@@ -457,7 +457,7 @@ const ALIAS={
  recvUY:['teslimalanuy','hedefuy'],recvDY:['teslimalandy','hedefdepo'],recvUYDesc:['teslimalanut'],
  materialCode:['malzeme','malzemekodu'],materialDesc:['malzemekisametni','malzemekisametin','malzemetanimi','malzemeaciklamasi'],
  materialGroup:['malgrubu','malzemegrubu','malgrup'],materialGroupDesc:['malgrubutanimi','malzemegrubutanimi','malzemegrubuaciklamasi','malgrubuaciklamasi'],
- reservationQty:['rezervasyonmiktari','talepmiktari','miktar'],deliveredQty:['teslimedilenmiktar'],uom:['girisolcubirimi','olcu','birim'],movementType:['islemturu','hareketturu'],
+ reservationQty:['rezervasyonmiktari','talepmiktari','miktar'],deliveredQty:['teslimedilenmiktar'],uom:['girisolcubirimi','temelolcubirimi','olcubirimi','olcu','birim','bun','meins'],movementType:['islemturu','hareketturu'],
  plant:['uretimyeri','uy'],storageLoc:['depoyeri','dy'],storageDesc:['depoyeritanimi','depotanimi'],depotType:['depoturu'],
  unrestricted:['tahditsizklnb','tahditsizkullanilabilir','tahditsiz'],unrestrictedValue:['degerthdsklnb','degerthdsklnb','degerthdskullanilabilir'],totalValue:['toplamdeger'],valuationType:['parti','degerlemeturu'],currency:['parabirimi'],
  guaranteeMain:['guvenceteminattutari','mlzteminat','malzemeteminati'],guaranteeCash:['nakditeminattutari','ekteminat'],guaranteeManual:['manuelartistutari','olurartisi'],z98StockValue:['depostoktutaritoplam'],z98Available:['rezervasyonyapilabilirtutar'],
@@ -1316,9 +1316,31 @@ function normalizeData(){
   state.data.depots=depRows.map(r=>{const uy=String(pick(r,'plant')??r.UY??'').trim(),dy=String(pick(r,'storageLoc')??r.Depo_yeri??r.Depo_Yeri??'').trim(),contractName=String(pick(r,'contractName')??r.Sozlesme_Adi??'').trim(),dyDesc=String(pick(r,'storageDesc')??r.Depo_Yeri_Tanimi??r.Depo_Tanimi??'').trim();let workType=String(pick(r,'workType')??r.Is_Turu??r.Is_Turu_Kodu??'').trim();if(!['T','K','B','L'].includes(workCode(workType))){const inferred=kesifTextCode(contractName)||kesifTextCode(dyDesc)||(/^B\d+$/i.test(dy)?'B':'');if(inferred)workType=workLabel(inferred)}return{raw:r,uy,dy,dyDesc,depotType:String(pick(r,'depotType')??r.Depo_Turu??'').trim(),workType,contractName,companyName:String(pick(r,'companyName')??r.Firma_Adi??'').trim(),active:String(pick(r,'active')??r.Aktif??'').trim()}}).filter(r=>r.uy&&r.dy);
   state.data.projects=sheetToObjects(sheetRows('TANIMLAR','SITE_PROJELER')).map(r=>({projectId:String(pick(r,'projectId')??r.Proje_ID??'').trim(),projectName:String(pick(r,'projectName')??r.Proje_Adi??'').trim(),uy:String(pick(r,'plant')??r.UY??'').trim(),dy:String(pick(r,'storageLoc')??r.Depo_Yeri??'').trim(),workType:String(pick(r,'workType')??r.Is_Turu??'').trim(),active:String(pick(r,'active')??r.Aktif??'').trim()})).filter(r=>r.projectId&&r.dy);
   state.data.materials=sheetToObjects(sheetRows('TANIMLAR','SITE_MALZEMELER')).map(r=>({materialCode:String(r.Malzeme_Kodu??pick(r,'materialCode')??'').trim(),materialDesc:String(r.Malzeme_Tanimi??pick(r,'materialDesc')??'').trim(),materialGroup:String(r.Mal_Grubu??r.Malzeme_Grubu??pick(r,'materialGroup')??'').trim(),materialGroupDesc:String(r.Mal_Grubu_Tanimi??r.Malzeme_Grubu_Tanimi??pick(r,'materialGroupDesc')??'').trim(),uom:String(r.Birim??pick(r,'uom')??'').trim()})).filter(r=>r.materialCode);
+  enrichEmptyReservationUoms();
   // Büyük keşif dosyaları açılışta tarayıcıya yüklenmez. İlgili hedef depo
   // ve malzemeler seçildiğinde ensureKesifContext() ile küçük bir karar dilimi alınır.
   state.data.kesif=[];
+}
+
+function enrichEmptyReservationUoms(){
+  // ZMM048 Giriş ölçü birimi boşken UI/kapasite isteğinde birim kaybolmasın:
+  // tekil MB52 → SITE_MALZEMELER. Çakışan MB52 biriminde tahmin yok.
+  const byCode=new Map();
+  for(const s of state.data.mb52||[]){
+    const code=String(s.materialCode||'').trim(),u=String(s.uom||'').trim();
+    if(!code||!u)continue;
+    if(!byCode.has(code))byCode.set(code,u);
+    else if(byCode.get(code)&&byCode.get(code)!==u)byCode.set(code,'');
+  }
+  for(const m of state.data.materials||[]){
+    const code=String(m.materialCode||'').trim(),u=String(m.uom||'').trim();
+    if(code&&u&&!byCode.get(code))byCode.set(code,u);
+  }
+  for(const r of state.data.zmm||[]){
+    if(String(r.uom||'').trim())continue;
+    const u=byCode.get(String(r.materialCode||'').trim())||'';
+    if(u)r.uom=u;
+  }
 }
 
 function kesifSourceFingerprint(){
