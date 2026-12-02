@@ -85,6 +85,16 @@ def secret_hint(plain: str) -> str:
     return tail if HINT_RE.fullmatch(tail) else ''
 
 
+def read_secret_store(root: Path | None = None) -> str:
+    path = secret_blob_path(root)
+    if not path.is_file():
+        return _sec.secret_store_for_blob(None)
+    try:
+        return _sec.secret_store_for_blob(path.read_bytes()[:8])
+    except OSError:
+        return _sec.secret_store_for_blob(None)
+
+
 def save_secret(plain: str, root: Path | None = None) -> str:
     text = str(plain or '').strip()
     if not text:
@@ -118,7 +128,7 @@ def default_profile() -> dict:
         'repo': DEFAULT_REPO,
         'hasSecret': False,
         'secretHint': '',
-        'secretStore': 'dpapi' if sys.platform == 'win32' else 'local_secrets',
+        'secretStore': _sec.secret_store_for_blob(None),
         'pruneOldPackages': True,
         'lastCompareUtc': '',
         'lastPreferred': '',
@@ -134,11 +144,13 @@ def load_profile(root: Path | None = None) -> dict:
     base = default_profile()
     if not path.is_file():
         base['hasSecret'] = secret_blob_path(root).is_file()
+        base['secretStore'] = read_secret_store(root)
         return base
     try:
         data = json.loads(path.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         base['hasSecret'] = secret_blob_path(root).is_file()
+        base['secretStore'] = read_secret_store(root)
         return base
     if not isinstance(data, dict):
         return base
@@ -147,7 +159,7 @@ def load_profile(root: Path | None = None) -> dict:
     out.pop('apiKey', None)
     out.pop('pat', None)
     out['hasSecret'] = secret_blob_path(root).is_file()
-    out['secretStore'] = 'dpapi' if sys.platform == 'win32' else 'local_secrets'
+    out['secretStore'] = read_secret_store(root)
     out['repo'] = str(out.get('repo') or DEFAULT_REPO).strip() or DEFAULT_REPO
     out['pruneOldPackages'] = bool(out.get('pruneOldPackages', True))
     return out
@@ -181,7 +193,7 @@ def save_profile(payload: dict | None = None, *, root: Path | None = None, token
         'repo': repo,
         'hasSecret': has_secret,
         'secretHint': hint if has_secret else '',
-        'secretStore': 'dpapi' if sys.platform == 'win32' else 'local_secrets',
+        'secretStore': read_secret_store(root),
         'pruneOldPackages': bool(prune),
         'lastCompareUtc': current.get('lastCompareUtc') or '',
         'lastPreferred': current.get('lastPreferred') or '',
