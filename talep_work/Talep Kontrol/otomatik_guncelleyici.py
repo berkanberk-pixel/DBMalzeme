@@ -32,7 +32,7 @@ PRODUCT = "Talep Kontrol"
 REQUIRED = {
     "Talep Kontrol.vbs", "AUTO_BASLAT.ps1", "otomatik_guncelleyici.py",
     "START_GUI.ps1", "server.py", "index.html", "config.json",
-    "windows_launcher.py", "http_source_adapter.py",
+    "windows_launcher.py", "http_source_adapter.py", "hermes_ai.py", "github_aktif_pull.py",
     "PYTHON_BOOTSTRAP.ps1", "WEBVIEW2_HAZIRLA.ps1",
     "amount-analysis.css", "app.js", "assets/brand/talep-kontrol-kurumsal.png", "assets/brand/talep-kontrol.ico", "assets/brand/talep-kontrol.ico.png", "brand-v1.css", "desktop-status.css", "desktop-status.js", "export-utils.js", "form-elements.css", "help-ui.css", "help-ui.js", "operations-experience.css", "operations-experience.js", "operations-tables.js", "operations-work.css", "operations-work.js", "responsive.css", "startup_runner.py", "styles.css", "ux28j.css", "ux28j.js", "webgl-themes28l.css", "webgl-themes28l.js",
     "control_read_index.py", "data_architecture_v2.py", "f604_summary.py", "form_excel.py", "kesif_drafts28q.py", "project_ids28r.py",

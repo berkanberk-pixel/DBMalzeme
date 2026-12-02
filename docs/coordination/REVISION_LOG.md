@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## AKTIF-GH-001 — 2026-12-02 — Veri Merkezi: GitHub’dan çek (UNC↔GH dual-source)
+
+- Halit: Uygulama içi GitHub pull onayı + UNC Aktif vs `aktif-*` Release karşılaştırması; daha yeni olan uygulanır (GitHub-only değil).
+- Modül: `github_aktif_pull.py` — PAT DPAPI/Secrets (Hermes helpers); `pick_newer` (published_at/sha/release_id); Sync-Aktif* Python portu (zip→manifest, prune).
+- UI: Veri Merkezi → Aktif Paket → «GitHub’dan çek» (jeton kaydet/sil, karşılaştır, kontrol et/çek, zorla yaz). Rol-kapılı.
+- API: `.../aktif-admin/github-config|clear-secret|compare|pull` → 403 yetkisiz; pull sonrası mevcut `package-update` durumu.
+- Paket zorunlu dosya: `github_aktif_pull.py` (+ `hermes_ai.py` updater REQUIRED).
+- Test: `tests.test_github_aktif_pull`.
+- Secrets UX: jeton yalnız bu PC; forma geri yazılmaz; UI son 4; Contents:Read; SMB şifresi yok.
+
 ## ARSIV-001 — 2026-12-02 — Kaydedilmiş Kontroller: kesin rozet/filtre + Düzenle/Sil
 
 - Halit: Kontrol arşivinde COMMITTED kesin kayıt görünür ayrılsın; sütun filtresi; satırda Detay yanında Düzenle/Sil.

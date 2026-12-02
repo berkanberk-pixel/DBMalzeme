@@ -21,14 +21,20 @@ runner veya dosya sunucusundaki çekme betiği ile yapılır.
 
 ## Operatör tek satır (UNC yayın)
 
-Domain’e bağlı, hem GitHub hem UNC gören bir Windows makinede (repo klonu veya scripts kopyası):
+**Uygulama içi (tercih, yönetici):** Veri Merkezi → Aktif Paket → GitHub PAT kaydet (DPAPI) →
+«Kontrol et / çek». UNC manifest ile GitHub `aktif-*` Release karşılaştırılır
+(`published_at` / sha256 / release_id); daha yeni olan UNC’ye yazılır; yerel kurulum
+mevcut package-update / banner yolunu kullanır.
+
+**Zamanlanmış betik (alternatif):** Domain’e bağlı, hem GitHub hem UNC gören bir Windows
+makinede (repo klonu veya scripts kopyası):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\aktif_publish\Sync-AktifFromGitHub.ps1 -PruneOldPackages
 ```
 
 Özel repo için: `GITHUB_TOKEN` / `GH_TOKEN` ortam değişkeni (contents:read) veya
-`-GitHubToken`.
+`-GitHubToken`. Uygulama içi jeton env’ye yazılmaz (Hermes gibi yerel DPAPI/Secrets).
 
 Yerel klasörden UNC’ye:
 
