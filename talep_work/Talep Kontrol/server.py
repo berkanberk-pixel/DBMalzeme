@@ -3858,27 +3858,55 @@ def reservation_control_history(reservation_no,force=False):
         })
     return {'reservationNo':no,'count':len(slim),'controlled':bool(slim),'latest':slim[0] if slim else None,'items':slim}
 
-def control_records_snapshot(query='',control_type='',result='',page=1,page_size=50):
+def _committed_bundle_ids(root: Path | None = None) -> set[str]:
+    """Verified COMMITTED package IDs (kesin kayıt). Legacy flat CSVs are excluded."""
+    root=Path(root) if root is not None else load_record_root()
+    ids=set()
+    for committed in (_control_bundle_root(root)/'COMMITTED', root/'KONTROL_PAKETLERI'/'COMMITTED'):
+        if not committed.is_dir():continue
+        for bundle in committed.iterdir():
+            if bundle.is_dir() and re.fullmatch(r'KD-[A-Za-z0-9-]+',bundle.name) and _bundle_verify(bundle):
+                ids.add(bundle.name)
+    return ids
+
+
+def _normalize_final_filter(value) -> str:
+    raw=str(value or '').strip().upper()
+    if raw in ('','ALL','TUMU','HEPSI'):return ''
+    if raw in ('COMMITTED','KESIN','YES','1','TRUE','EVET','FINAL'):return 'COMMITTED'
+    if raw in ('LEGACY','NOT_COMMITTED','NO','0','FALSE','HAYIR','ESKI'):return 'LEGACY'
+    return raw
+
+
+def control_records_snapshot(query='',control_type='',result='',final='',page=1,page_size=50):
     q=str(query or '').strip().casefold();ctype=str(control_type or '').strip().upper();result=str(result or '').strip().upper()
+    final_f=_normalize_final_filter(final)
     try:page=max(1,int(page))
     except Exception:page=1
     try:page_size=max(10,min(200,int(page_size)))
     except Exception:page_size=50
+    root=load_record_root()
+    committed_ids=_committed_bundle_ids(root)
     all_rows=record_header_rows()
     groups={}
     for r in all_rows:
         no=str(r.get('RezervasyonNo') or '').strip()
         if no and str(r.get('KontrolTuru') or '').strip().upper() in ('REZERVASYON','MANUEL'):groups.setdefault(no,[]).append(r)
-    revision_map={};count_map={}
+    revision_map={};count_map={};latest_ids=set()
     for no,items0 in groups.items():
         ordered=sorted(items0,key=lambda r:(str(r.get('KontrolZamani') or ''),int(r.get('_mtime_ns') or 0),str(r.get('KontrolID') or '')))
         count_map[no]=len(ordered)
         for idx,r in enumerate(ordered,1):revision_map[str(r.get('KontrolID') or '')]=idx
+        if ordered:latest_ids.add(str(ordered[-1].get('KontrolID') or ''))
     rows=list(all_rows)
     if ctype:rows=[r for r in rows if str(r.get('KontrolTuru') or '').strip().upper()==ctype]
     if result:rows=[r for r in rows if str(r.get('GenelSonuc') or '').strip().upper()==result]
+    if final_f=='COMMITTED':
+        rows=[r for r in rows if str(r.get('KontrolID') or '') in committed_ids]
+    elif final_f=='LEGACY':
+        rows=[r for r in rows if str(r.get('KontrolID') or '') not in committed_ids]
     if q:
-        fields=('KontrolID','KontrolZamani','KontrolTuru','RezervasyonNo','Firma','Sozlesme','HedefDepo','HedefDepoTanimi','IsTuru','GenelSonuc')
+        fields=('KontrolID','KontrolZamani','KontrolTuru','RezervasyonNo','Firma','Sozlesme','HedefDepo','HedefDepoTanimi','IsTuru','GenelSonuc','KayitIslemi')
         rows=[r for r in rows if q in ' '.join(str(r.get(f) or '') for f in fields).casefold()]
     total=len(rows);start=(page-1)*page_size;subset=rows[start:start+page_size]
     items=[]
@@ -3886,6 +3914,7 @@ def control_records_snapshot(query='',control_type='',result='',page=1,page_size
         no=str(r.get('RezervasyonNo') or '').strip();cid=str(r.get('KontrolID') or '')
         rev=str(revision_map.get(cid) or r.get('RezervasyonKontrolSira') or '')
         repeat=('EVET' if revision_map[cid]>1 else 'HAYIR') if cid in revision_map else str(r.get('TekrarKontrol') or 'HAYIR')
+        is_final=cid in committed_ids
         items.append({
             'controlId':cid,'time':str(r.get('KontrolZamani') or ''),'type':str(r.get('KontrolTuru') or ''),
             'reservationNo':no,'revision':rev,'repeat':repeat,
@@ -3893,9 +3922,15 @@ def control_records_snapshot(query='',control_type='',result='',page=1,page_size
             'targetDepot':str(r.get('HedefDepo') or ''),'targetDepotDesc':str(r.get('HedefDepoTanimi') or ''),'workType':str(r.get('IsTuru') or ''),
             'generalResult':str(r.get('GenelSonuc') or ''),'guaranteeResult':str(r.get('TeminatSonucu') or ''),'discoveryResult':str(r.get('KesifSonucu') or ''),
             'projectResult':str(r.get('ProjeDagilimSonucu') or ''),'demandValue':str(r.get('TalepTeminatDegeri') or ''),'materialCount':str(r.get('FarkliMalzemeSayisi') or ''),'approvedItemCount':str(r.get('OnaylananKalemSayisi') or ''),'rejectedItemCount':str(r.get('OnaylanmayanKalemSayisi') or ''),'heldItemCount':str(r.get('BekletilenKalemSayisi') or ''),
-            'errorCount':str(r.get('HataSayisi') or ''),'warningCount':str(r.get('UyariSayisi') or '')
+            'errorCount':str(r.get('HataSayisi') or ''),'warningCount':str(r.get('UyariSayisi') or ''),
+            'finalCommitted':is_final,'recordKind':'committed' if is_final else 'legacy',
+            'kayitIslemi':str(r.get('KayitIslemi') or ''),'kayitDurumu':str(r.get('KayitDurumu') or 'AKTIF'),
+            'isLatest':cid in latest_ids
         })
-    return {'page':page,'pageSize':page_size,'total':total,'pages':max(1,(total+page_size-1)//page_size),'items':items,'recordRoot':str(load_record_root())}
+    committed_total=sum(1 for r in all_rows if str(r.get('KontrolID') or '') in committed_ids)
+    return {'page':page,'pageSize':page_size,'total':total,'pages':max(1,(total+page_size-1)//page_size),'items':items,
+            'recordRoot':str(root),'committedTotal':committed_total,'legacyTotal':max(0,len(all_rows)-committed_total),
+            'finalFilter':final_f or ''}
 
 def control_record_detail(control_id):
     cid=str(control_id or '').strip()
@@ -3908,7 +3943,86 @@ def control_record_detail(control_id):
         with path.open('r',encoding='utf-8-sig',newline='') as fh:return list(csv.DictReader(fh,delimiter=';'))
     headers=read_one(dirs['header'])
     if not headers:raise ValueError('Kontrol kaydı bulunamadı: '+cid)
-    return {'header':headers[0],'materials':read_one(dirs['materials']),'projects':read_one(dirs['projects']),'recordRoot':str(root)}
+    is_final=cid in _committed_bundle_ids(root)
+    history=reservation_control_history(str(headers[0].get('RezervasyonNo') or ''),force=False)
+    latest=str((history.get('latest') or {}).get('KontrolID') or '')
+    return {'header':headers[0],'materials':read_one(dirs['materials']),'projects':read_one(dirs['projects']),
+            'recordRoot':str(root),'finalCommitted':is_final,'recordKind':'committed' if is_final else 'legacy',
+            'isLatest':bool(latest and latest==cid),'latestControlId':latest}
+
+
+def delete_control_record(control_id, confirm_id=''):
+    """Retire a visible control package into KAYIT/DELETED (same-volume rename).
+
+    Only the latest revision of a reservation may be deleted so the OncekiKontrolID
+    chain stays intact. COMMITTED bundles stay immutable until rename; legacy CSV
+    triples move together. Requires the same Windows ACL gate as kesin kayıt.
+    """
+    cid=str(control_id or '').strip()
+    if not cid or not re.fullmatch(r'KD-[A-Za-z0-9-]+',cid):
+        raise ValueError('Kontrol ID geçersiz.')
+    if str(confirm_id or '').strip()!=cid:
+        raise ValueError('Silme onayı için Kontrol ID tekrar girilmelidir.')
+    if not central_security.final_record_allowed_here(load_config()):
+        raise PermissionError('Bu Windows oturumu kontrol kaydı silmek için yetkili değil.')
+    detail=control_record_detail(cid)
+    header=detail['header']
+    reservation_no=str(header.get('RezervasyonNo') or '').strip()
+    if reservation_no and not detail.get('isLatest'):
+        raise ValueError(
+            f'Sadece rezervasyonun son revizyonu silinebilir. Güncel: {detail.get("latestControlId") or "—"}. '
+            'Ara revizyon zinciri bozulmaz.'
+        )
+    root=load_record_root()
+    if not root.is_dir():
+        raise PermissionError('Ortak kayıt klasörüne erişilemedi.')
+    deleted_root=_control_bundle_root(root)/'DELETED'
+    deleted_root.mkdir(parents=True,exist_ok=True)
+    dest=deleted_root/cid
+    if dest.exists():
+        raise FileExistsError('Bu kontrol için DELETED arşivi zaten var: '+cid)
+    moved_from=''
+    for committed in (_bundle_final(root,cid), root/'KONTROL_PAKETLERI'/'COMMITTED'/cid):
+        if committed.is_dir() and _bundle_verify(committed):
+            os.rename(committed,dest)
+            moved_from=str(committed)
+            break
+    if not moved_from:
+        # Legacy flat CSV triple: move complete pair/triple into a DELETED bundle folder.
+        paths=[]
+        for kind in ('header','materials','projects'):
+            p=root/RECORD_SUBDIRS[kind]/(cid+'.csv')
+            if p.is_file():paths.append((kind,p))
+        if not paths or not any(k=='header' for k,_ in paths) or not any(k=='materials' for k,_ in paths):
+            raise ValueError('Silinecek görünür kontrol paketi bulunamadı: '+cid)
+        stage=deleted_root/('S-'+uuid.uuid4().hex[:12])
+        stage.mkdir()
+        try:
+            for kind,src in paths:
+                folder=BUNDLE_COMPONENTS[kind]
+                target=stage/folder/(cid+'.csv')
+                target.parent.mkdir(parents=True,exist_ok=True)
+                os.rename(src,target)
+            meta={'schema':'TALEP_CONTROL_DELETED_LEGACY_V1','controlId':cid,
+                  'deletedAt':datetime.now().astimezone().isoformat(),'files':[k for k,_ in paths]}
+            (stage/'manifest.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
+            os.rename(stage,dest)
+            moved_from='legacy:'+cid
+        except Exception:
+            if stage.exists():
+                shutil.rmtree(stage,ignore_errors=True)
+            raise
+    _RECORD_HEADERS_CACHE['signature']=None
+    actor=(user_context(audit=True) or {}).get('login') or 'USER'
+    try:
+        DATA_ARCH_V2.audit('CONTROL','CONTROL_RECORD_DELETED',actor,'CONTROL',cid,{
+            'reservationNo':reservation_no,'movedFrom':moved_from,'deletedPath':str(dest),
+            'kayitIslemi':str(header.get('KayitIslemi') or ''),'generalResult':str(header.get('GenelSonuc') or '')
+        })
+    except Exception:
+        pass
+    return {'controlId':cid,'reservationNo':reservation_no,'deletedPath':str(dest),
+            'recordRoot':str(root),'finalCommitted':moved_from.startswith(str(_control_bundle_root(root))) or 'COMMITTED' in moved_from}
 
 
 def _workspace_row_from_parts(reservation_no, material_code, material_desc, qty, uom,
@@ -5713,7 +5827,7 @@ def update_project_lifecycle(payload,actor='DATA_MANAGER'):
 def operations_archive_snapshot(months=36):
     try:ops=indexed_engine.operations_metrics(_active_index_db(),'',months,None)
     except Exception:ops={'monthlySpend':[],'monthlyByDepot':[],'currentMonthByDepot':[]}
-    life=project_lifecycle_snapshot();records=control_records_snapshot('', '', '', 1, 500)
+    life=project_lifecycle_snapshot();records=control_records_snapshot('', '', '', '', 1, 500)
     return {'monthlySpend':ops.get('monthlySpend') or [],'monthlyByDepot':ops.get('monthlyByDepot') or [],'projectEvents':life.get('events') or [],'controls':records.get('items') or [],'note':'Arşiv görünümü salt okunurdur; depo bazlı harcama, proje durum olayları ve kontrol kayıtları fiziksel olarak silinmez.'}
 
 
@@ -6408,6 +6522,20 @@ class Handler(BaseHTTPRequestHandler):
             except MissingReservationNumberError as exc:return self._send_json({'ok':False,'code':exc.code,'error':str(exc)},400)
             except PermissionError as exc:return self._send_json({'ok':False,'code':'SHARED_WRITE_DISABLED','error':str(exc)},403)
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/control-record-delete':
+            expected_origin='http://127.0.0.1:'+str(self.server.server_port)
+            if self.headers.get('Origin') != expected_origin or self.headers.get('Host') != expected_origin[7:]:
+                return self._send_json({'ok':False,'error':'Kontrol silme yalnız uygulama oturumundan yapılabilir.'},403)
+            try:
+                outer=self._read_json(max_bytes=64*1024)
+                cid=str(outer.get('controlId') or outer.get('id') or '').strip()
+                confirm=str(outer.get('confirmId') or outer.get('confirmControlId') or '').strip()
+                result=delete_control_record(cid,confirm_id=confirm)
+                return self._send_json({'ok':True,**result})
+            except PermissionError as exc:return self._send_json({'ok':False,'code':'SHARED_WRITE_DISABLED','error':str(exc)},403)
+            except FileExistsError as exc:return self._send_json({'ok':False,'code':'ALREADY_DELETED','error':str(exc)},409)
+            except ValueError as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path=='/api/project-lifecycle':
             try:
                 payload=self._read_json(max_bytes=128*1024);item=update_project_lifecycle(payload,user_context().get('login') or 'DATA_MANAGER');return self._send_json({'ok':True,'item':item})
@@ -6781,8 +6909,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/control-records':
             try:
-                q=urllib.parse.parse_qs(parsed.query);query=(q.get('q') or [''])[0];ctype=(q.get('type') or [''])[0];result=(q.get('result') or [''])[0];page=(q.get('page') or ['1'])[0];page_size=(q.get('pageSize') or ['50'])[0]
-                return self._send_json({'ok':True,**control_records_snapshot(query,ctype,result,page,page_size)})
+                q=urllib.parse.parse_qs(parsed.query);query=(q.get('q') or [''])[0];ctype=(q.get('type') or [''])[0];result=(q.get('result') or [''])[0]
+                final=(q.get('final') or q.get('kesin') or [''])[0];page=(q.get('page') or ['1'])[0];page_size=(q.get('pageSize') or ['50'])[0]
+                return self._send_json({'ok':True,**control_records_snapshot(query,ctype,result,final,page,page_size)})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/control-record-detail':
             try:

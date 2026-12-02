@@ -1368,8 +1368,20 @@ body.modal-open{overflow:hidden}
 .records-head-panel{display:flex;align-items:center;justify-content:space-between;gap:20px}
 .records-head-copy h2{margin:4px 0 4px;font-size:21px}.records-head-copy p{margin:0}
 .records-head-actions{display:flex;gap:9px;flex-wrap:wrap}
-.records-filter-grid{display:grid;grid-template-columns:minmax(320px,1.7fr) minmax(170px,.5fr) minmax(190px,.6fr);gap:12px;align-items:end}
-.records-kpi-row{display:grid;grid-template-columns:150px 120px minmax(260px,1fr);gap:10px;margin-top:14px}
+.records-filter-grid{display:grid;grid-template-columns:minmax(280px,1.5fr) minmax(150px,.45fr) minmax(170px,.55fr) minmax(190px,.55fr);gap:12px;align-items:end}
+.records-kpi-row{display:grid;grid-template-columns:140px 140px 120px minmax(220px,1fr);gap:10px;margin-top:14px}
+.records-final-badge{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:999px;font-size:9px;font-weight:900;white-space:nowrap}
+.records-final-badge.committed{background:#e7f7ef;color:#0f7a4a;border:1px solid #b7e4cb}
+.records-final-badge.legacy{background:#f4f6f9;color:#66778c;border:1px solid #d7dee8}
+.records-actions{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.records-actions .btn{padding:5px 9px;font-size:10px}
+.record-delete-icon{background:#ffe8ec!important;color:#b42338!important}
+.record-delete-confirm-field{display:block;margin-top:12px}
+.record-delete-confirm-field span{display:block;font-size:10px;font-weight:800;color:#7a8ba2;margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em}
+.record-delete-confirm-field input{width:100%;padding:9px 11px;border:1px solid #d7e0ec;border-radius:10px;font-size:13px}
+.btn-danger-solid{background:#b42338;border-color:#b42338;color:#fff}
+.btn-danger-solid:disabled{opacity:.45;cursor:not-allowed}
+.btn-danger-solid:not(:disabled):hover{filter:brightness(.95)}
 .records-kpi-row>div{background:#f8fbff;border:1px solid #e3ecf7;border-radius:11px;padding:10px 12px;min-width:0}
 .records-kpi-row span{display:block;font-size:10px;color:#7a8ba2;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
 .records-kpi-row strong{display:block;font-size:13px;color:#17356b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
