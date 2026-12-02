@@ -671,38 +671,93 @@ let backgroundSourceSyncScheduled=false;
 const sourceBookFingerprints=new Map();
 const sourceOpsLog=[];
 const diagTasks=new Map();
+const diagLiveLog=new Map(); // source → live line (okuma/index/yazma)
 let diagConsoleOpen=false;
 let diagTaskTimer=null;
+let diagProgressTimer=null;
 let diagAbortCtl=null;
 let diagCancelRequested=false;
 let lastDiagOp=null;
+let lastEngineProgress=null;
 // [1]+[14]/hız-3: TANIMLAR book; ZMM048/MB52/ZMM098 indeks+/api/grid (IndexedDB book yok).
 const BOOT_PRIORITY_SOURCES=['TANIMLAR'];
 const INDEX_DECISION_SOURCES=['ZMM048','MB52','ZMM098'];
 const LAZY_BOOK_SOURCES=new Set(['MB51','KESIFLER','ZMM048','MB52','ZMM098']);
 const indexDecisionDatasets={};
-function logSourceOp(source,status,detail='',rows=null){
+const DIAG_MICRO_SPIN='<span class="diag-micro-spin" aria-hidden="true"></span>';
+function formatDiagProgress(row,total,source=''){
+  const r=Number(row||0),t=Number(total||0);
+  const src=String(source||'').trim();
+  if(t>0)return `${src?src+' ':''}${r}/${t} satır`;
+  if(r>0)return `${src?src+' ':''}${r} satır`;
+  return '';
+}
+function logSourceOp(source,status,detail='',rows=null,extra={}){
   const ts=new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const line={ts,source:String(source||'—'),status:String(status||''),detail:String(detail||''),rows:rows==null?'':String(rows)};
+  const line={
+    ts,source:String(source||'—'),status:String(status||''),detail:String(detail||''),
+    rows:rows==null||rows===''?'':String(rows),
+    action:String(extra.action||''),live:!!extra.live,path:String(extra.path||''),
+  };
+  if(line.live){
+    diagLiveLog.set(line.source,line);
+    if(diagConsoleOpen)renderDiagLiveLogLine(line);
+    return line;
+  }
+  // Finalize: drop live row for this source, append durable log.
+  if(diagLiveLog.has(line.source))diagLiveLog.delete(line.source);
+  if(diagConsoleOpen){
+    const box=$('#diagLog');
+    if(box)[...box.querySelectorAll('.diag-log-line.is-live')].filter(el=>el.dataset.source===line.source).forEach(el=>el.remove());
+  }
   sourceOpsLog.unshift(line);if(sourceOpsLog.length>200)sourceOpsLog.length=200;
-  if(!diagConsoleOpen)return;
+  if(!diagConsoleOpen)return line;
   renderDiagLogLine(line,true);
+  return line;
 }
 function renderDiagLogLine(line,prepend=true){
   const box=$('#diagLog');if(!box)return;
   const row=document.createElement('div');
-  row.className='diag-log-line status-'+String(line.status||'').toLowerCase().replace(/[^a-z0-9_-]+/g,'');
-  row.innerHTML=`<span class="ops-ts">${esc(line.ts)}</span><span class="ops-src">${esc(line.source)}</span><span class="ops-st">${esc(line.status)}</span><span class="ops-rows">${line.rows!==''?esc(line.rows)+' satır':''}</span><span class="ops-detail" title="${esc(line.detail)}">${esc(line.detail)}</span>`;
+  const live=!!line.live||String(line.status||'')==='live';
+  row.className='diag-log-line status-'+String(line.status||'').toLowerCase().replace(/[^a-z0-9_-]+/g,'')+(live?' is-live':'');
+  if(line.source)row.dataset.source=line.source;
+  const stHtml=live
+    ?`<span class="ops-st is-live-st">${DIAG_MICRO_SPIN}</span>`
+    :`<span class="ops-st">${esc(line.status||'ok')}</span>`;
+  const action=line.action?`<span class="ops-action">${esc(line.action)}</span>`:(line.rows!==''?`<span class="ops-rows">${esc(line.rows)} satır</span>`:'<span class="ops-rows"></span>');
+  row.innerHTML=`<span class="ops-ts">${esc(line.ts)}</span><span class="ops-src">${esc(line.source)}</span>${stHtml}${action}<span class="ops-detail" title="${esc(line.detail)}">${esc(line.detail)}</span>`;
   if(prepend)box.prepend(row);else box.appendChild(row);
   while(box.children.length>120)box.removeChild(box.lastChild);
 }
+function renderDiagLiveLogLine(line){
+  const box=$('#diagLog');if(!box)return;
+  let row=[...box.querySelectorAll('.diag-log-line.is-live')].find(el=>el.dataset.source===line.source);
+  if(!row){
+    renderDiagLogLine(line,true);
+    return;
+  }
+  row.querySelector('.ops-ts').textContent=line.ts;
+  const actionEl=row.querySelector('.ops-action');
+  if(actionEl)actionEl.textContent=line.action||'';
+  else if(line.action){
+    const st=row.querySelector('.ops-st');
+    if(st)st.insertAdjacentHTML('afterend',`<span class="ops-action">${esc(line.action)}</span>`);
+  }
+  const detail=row.querySelector('.ops-detail');
+  if(detail){detail.textContent=line.detail||'';detail.title=line.detail||''}
+}
 function diagTaskStart(id,name,detail=''){
-  diagTasks.set(id,{id,name:String(name||id),status:'running',detail:String(detail||''),started:Date.now(),ended:null});
+  diagTasks.set(id,{id,name:String(name||id),status:'running',detail:String(detail||''),live:'',started:Date.now(),ended:null});
+  if(diagConsoleOpen)renderDiagTasks();
+}
+function diagTaskUpdate(id,patch={}){
+  const prev=diagTasks.get(id);if(!prev)return;
+  diagTasks.set(id,{...prev,...patch,id:prev.id,name:patch.name||prev.name});
   if(diagConsoleOpen)renderDiagTasks();
 }
 function diagTaskEnd(id,status='ok',detail=''){
   const prev=diagTasks.get(id)||{id,name:id,started:Date.now()};
-  diagTasks.set(id,{...prev,status:String(status||'ok'),detail:detail!==''?String(detail):(prev.detail||''),ended:Date.now()});
+  diagTasks.set(id,{...prev,status:String(status||'ok'),detail:detail!==''?String(detail):(prev.detail||''),live:'',ended:Date.now()});
   if(diagConsoleOpen)renderDiagTasks();
   // Keep finished tasks briefly, prune old ones.
   const now=Date.now();
@@ -712,11 +767,30 @@ function diagTaskEnd(id,status='ok',detail=''){
 }
 function collectDiagTasks(){
   const rows=[...diagTasks.values()];
-  if(sourceLoadInFlight)rows.push({id:'_load',name:'Kaynak yükleme (light)',status:'running',detail:'loadSources',started:Date.now(),ended:null});
-  if(sourceForceSyncInFlight)rows.push({id:'_force',name:'Ağ / forceScan',status:'running',detail:'UNC refresh',started:Date.now(),ended:null});
+  const ids=new Set(rows.map(t=>t.id));
+  if(sourceLoadInFlight&&!ids.has('_load')&&![...ids].some(id=>String(id).startsWith('load-')))
+    rows.push({id:'_load',name:'Kaynak yükleme (light)',status:'running',detail:'loadSources',live:formatEngineLiveLabel(lastEngineProgress,'load'),started:Date.now(),ended:null});
+  if(sourceForceSyncInFlight&&!ids.has('_force')&&![...ids].some(id=>String(id).startsWith('force-')))
+    rows.push({id:'_force',name:'Ağ / forceScan',status:'running',detail:'UNC refresh',live:'',started:Date.now(),ended:null});
   const eng=state.meta.dataEngine||{};
-  if(eng.building)rows.push({id:'_engine',name:'İndeks rebuild',status:'running',detail:String(eng.status||'REBUILDING'),started:Date.now(),ended:null});
+  const prog=lastEngineProgress||eng.progress||null;
+  if((eng.building||prog?.active)&&!ids.has('_engine')&&!ids.has('INDEX')){
+    rows.push({
+      id:'_engine',name:'INDEX',status:'running',
+      detail:prog?.detail||(prog?.phase==='yazma'?'SQLite yazılıyor':String(eng.status||'REBUILDING')),
+      live:formatEngineLiveLabel(prog,'index'),
+      started:Date.now(),ended:null,
+    });
+  }
   return rows;
+}
+function formatEngineLiveLabel(prog,kind='load'){
+  if(!prog||!prog.active)return '';
+  const src=String(prog.source||'');
+  const label=formatDiagProgress(prog.row,prog.total,src);
+  if(kind==='index'&&(prog.phase==='yazma'||/sqlite/i.test(String(prog.detail||''))))
+    return prog.detail||'SQLite yazılıyor';
+  return label||String(prog.detail||'');
 }
 function renderDiagTasks(){
   const box=$('#diagTaskList');if(!box)return;
@@ -724,10 +798,15 @@ function renderDiagTasks(){
   if(!rows.length){box.innerHTML='<div class="muted small">Aktif görev yok.</div>';}
   else{
     box.innerHTML=rows.map(t=>{
-      const st=t.status==='running'?'Çalışıyor':(t.status==='err'||t.status==='error'?'Hata':(t.status==='ok'?'Tamam':'—'));
-      const cls=t.status==='running'?'is-running':((t.status==='err'||t.status==='error')?'is-err':'is-ok');
+      const running=t.status==='running';
+      const st=running?'':(t.status==='err'||t.status==='error'?'Hata':(t.status==='ok'?'Tamam':'—'));
+      const cls=running?'is-running':((t.status==='err'||t.status==='error')?'is-err':'is-ok');
       const age=t.started?Math.max(0,Math.round(((t.ended||Date.now())-t.started)/1000))+' sn':'';
-      return `<div class="diag-task ${cls}"><div class="diag-task-name">${esc(t.name)}</div><div class="diag-task-st">${esc(st)}${age?' · '+age:''}</div><div class="diag-task-detail">${esc(t.detail||'')}</div></div>`;
+      const live=running?(t.live||''):'';
+      const stHtml=running
+        ?`${DIAG_MICRO_SPIN}${live?`<span class="diag-task-live">${esc(live)}</span>`:`<span>Çalışıyor${age?' · '+age:''}</span>`}`
+        :`${esc(st)}${age?' · '+age:''}`;
+      return `<div class="diag-task ${cls}"><div class="diag-task-name">${esc(t.name)}</div><div class="diag-task-st">${stHtml}</div><div class="diag-task-detail">${esc(t.detail||'')}</div></div>`;
     }).join('');
   }
   const meta=$('#diagSnapMeta');
@@ -744,6 +823,62 @@ function renderDiagTasks(){
   const busy=rows.some(t=>t.status==='running')||!!diagAbortCtl||!!sourceLoadInFlight||!!sourceForceSyncInFlight;
   const cancelBtn=$('#diagCancelBtn');if(cancelBtn)cancelBtn.disabled=!busy;
   const retryBtn=$('#diagRetryBtn');if(retryBtn)retryBtn.disabled=busy;
+}
+function applyEngineProgress(eng){
+  if(!eng)return;
+  state.meta.dataEngine={...state.meta.dataEngine,...eng};
+  const prog=eng.progress||null;
+  lastEngineProgress=prog&&prog.active?prog:null;
+  if(prog&&prog.active){
+    const src=String(prog.source||'INDEX');
+    const action=String(prog.phase||'index');
+    let detail=String(prog.detail||'');
+    if(!detail){
+      const tip=formatDiagProgress(prog.row,prog.total,'');
+      detail=(tip?('satır '+tip.replace(/^.*?(\d)/,'$1')):'')+(prog.path?(' · '+prog.path):'');
+    }else if(prog.path&&!detail.includes(prog.path)&&action==='okuma'){
+      detail=`${detail.includes('satır')?detail:`satır ${prog.row||0}/${prog.total||0}`} · ${prog.path}`;
+    }
+    logSourceOp(src,'live',detail,prog.row||null,{live:true,action,path:prog.path||''});
+    // Mirror onto running load/index tasks.
+    for(const [id,t] of [...diagTasks.entries()]){
+      if(t.status!=='running')continue;
+      if(String(id).startsWith('load-')||id==='_load'){
+        diagTaskUpdate(id,{live:formatEngineLiveLabel(prog,'load'),detail:t.detail||'light'});
+      }
+      if(id==='_engine'||id==='INDEX'||String(t.name).toUpperCase()==='INDEX'){
+        diagTaskUpdate(id,{
+          live:formatEngineLiveLabel(prog,'index'),
+          detail:action==='yazma'||/sqlite/i.test(detail)?'SQLite yazılıyor':detail,
+        });
+      }
+    }
+  }else{
+    // Close live rows when progress stops.
+    for(const src of [...diagLiveLog.keys()]){
+      const prev=diagLiveLog.get(src);
+      diagLiveLog.delete(src);
+      if(prev)logSourceOp(src,'ok',prev.detail||prev.action||'tamam',prev.rows||null,{action:prev.action||''});
+    }
+  }
+  if(diagConsoleOpen)renderDiagTasks();
+}
+async function pollDiagEngineProgress(){
+  if(!diagConsoleOpen)return;
+  try{
+    const r=await fetch('/api/engine-status?ts='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const data=await r.json();
+    applyEngineProgress(data.dataEngine||data);
+  }catch(_){}
+}
+function startDiagProgressPolling(){
+  if(diagProgressTimer)clearInterval(diagProgressTimer);
+  diagProgressTimer=setInterval(()=>{pollDiagEngineProgress()},700);
+  pollDiagEngineProgress();
+}
+function stopDiagProgressPolling(){
+  if(diagProgressTimer){clearInterval(diagProgressTimer);diagProgressTimer=null}
 }
 function cancelDiagOps(){
   const busy=!!diagAbortCtl||!!sourceLoadInFlight||!!sourceForceSyncInFlight||[...diagTasks.values()].some(t=>t.status==='running')||!!state.meta.dataEngine?.building;
@@ -763,9 +898,14 @@ function cancelDiagOps(){
 }
 function refreshDiagLogView(){
   const box=$('#diagLog');
-  if(box){box.innerHTML='';sourceOpsLog.slice().reverse().forEach(line=>renderDiagLogLine(line,false))}
+  if(box){
+    box.innerHTML='';
+    sourceOpsLog.slice().reverse().forEach(line=>renderDiagLogLine(line,false));
+    [...diagLiveLog.values()].forEach(line=>renderDiagLogLine(line,true));
+  }
   renderDiagTasks();
   logSourceOp('DIAG','log-refresh','Log görünümü yenilendi',sourceOpsLog.length);
+  pollDiagEngineProgress();
 }
 async function retryDiagOps(){
   if(sourceLoadInFlight||sourceForceSyncInFlight||diagAbortCtl){
@@ -813,15 +953,22 @@ function buildDiagExportText(){
 function openDiagConsole(){
   const el=$('#diagConsole');if(!el)return;
   el.hidden=false;diagConsoleOpen=true;
-  const box=$('#diagLog');if(box){box.innerHTML='';sourceOpsLog.slice().reverse().forEach(line=>renderDiagLogLine(line,false))}
+  const box=$('#diagLog');
+  if(box){
+    box.innerHTML='';
+    sourceOpsLog.slice().reverse().forEach(line=>renderDiagLogLine(line,false));
+    [...diagLiveLog.values()].forEach(line=>renderDiagLogLine(line,true));
+  }
   renderDiagTasks();
   if(diagTaskTimer)clearInterval(diagTaskTimer);
   diagTaskTimer=setInterval(()=>{if(diagConsoleOpen)renderDiagTasks()},1000);
+  startDiagProgressPolling();
 }
 function closeDiagConsole(){
   const el=$('#diagConsole');if(el)el.hidden=true;
   diagConsoleOpen=false;
   if(diagTaskTimer){clearInterval(diagTaskTimer);diagTaskTimer=null}
+  stopDiagProgressPolling();
 }
 function toggleDiagConsole(){if(diagConsoleOpen)closeDiagConsole();else openDiagConsole()}
 async function copyDiagConsole(){
@@ -868,7 +1015,7 @@ function loadSources(options={}){
       .then(()=>loadSourcesOnce(options))
       .then(()=>{diagTaskEnd(taskId,'ok','tamam');return null})
       .catch(e=>{diagTaskEnd(taskId,'err',e.message||e);throw e})
-      .finally(()=>{sourceForceSyncInFlight=null;if(diagConsoleOpen)renderDiagTasks()});
+      .finally(()=>{sourceForceSyncInFlight=null;if(diagConsoleOpen){renderDiagTasks();pollDiagEngineProgress()}});
     return sourceForceSyncInFlight;
   }
   if(sourceLoadInFlight)return sourceLoadInFlight;
@@ -877,7 +1024,7 @@ function loadSources(options={}){
   sourceLoadInFlight=loadSourcesOnce(options)
     .then(()=>{diagTaskEnd(taskId,'ok','tamam');return null})
     .catch(e=>{diagTaskEnd(taskId,'err',e.message||e);throw e})
-    .finally(()=>{sourceLoadInFlight=null;if(diagConsoleOpen)renderDiagTasks()});
+    .finally(()=>{sourceLoadInFlight=null;if(diagConsoleOpen){renderDiagTasks();pollDiagEngineProgress()}});
   return sourceLoadInFlight;
 }
 function scheduleBackgroundSourceSync(){
@@ -970,11 +1117,15 @@ async function loadSourcesOnce({initial=false,silent=false,forceScan=false,backg
     if(seen.has(src))continue;seen.add(src);loadOrder.push(src);
   }
   const total=Math.max(1,loadOrder.length);let done=0;const prepared=[];
+  const loadTaskId=forceScan?null:(initial?'load-boot':'load-light');
   for(const src of loadOrder){
     const info=sourceMap[src]||null;
     done+=1;
     const isLazy=LAZY_BOOK_SOURCES.has(src);
     const pct=22+Math.round((done/total)*58);
+    const fileLabel=info?.name||info?.path||(FRIENDLY[src]||src);
+    if(loadTaskId)diagTaskUpdate(loadTaskId,{live:`${src} ${done}/${total}`,detail:isLazy?'API/lazy':'okuma'});
+    logSourceOp(src,'live',fileLabel,null,{live:true,action:isLazy?'index':'okuma',path:info?.path||''});
     if(!silent){
       if(INDEX_DECISION_SOURCES.includes(src))setLoading(pct,`${FRIENDLY[src]||src} indeks/API`,`Grid · IndexedDB book yok · ${done}/${total}`);
       else if(isLazy)setLoading(pct,`${FRIENDLY[src]||src} ertelendi`,`Lazy · ${done}/${total} · arka plan/API`);
@@ -988,6 +1139,7 @@ async function loadSourcesOnce({initial=false,silent=false,forceScan=false,backg
         prepared.push({src,file:{status:pending?'pending':'missing',name:'',path:'',origin:''},book:null,diagnostics:[{level:'warn',text:pending?`${FRIENDLY[src]} senkron bekliyor (lazy).`:`${FRIENDLY[src]} kaynağı bulunamadı (lazy).`}]});
       }
       else prepared.push({src,file:{...info,status:'ok'},book:{},diagnostics:[]});
+      logSourceOp(src,'ok',isLazy?'API/lazy':(FRIENDLY[src]||src),null,{action:'index'});
       continue;
     }
     if(!info&&syncPending){
@@ -1004,7 +1156,7 @@ async function loadSourcesOnce({initial=false,silent=false,forceScan=false,backg
     }
     prepared.push(preparedOne);
     const rowCount=preparedOne.book?Object.values(preparedOne.book).reduce((n,rows)=>n+(Array.isArray(rows)?rows.length:0),0):0;
-    logSourceOp(src,preparedOne.file?.status||(isLazy?'lazy':'missing'),isLazy?'API/lazy':(FRIENDLY[src]||src),isLazy?null:rowCount);
+    logSourceOp(src,preparedOne.file?.status||(isLazy?'lazy':'missing'),isLazy?'API/lazy':(FRIENDLY[src]||src),isLazy?null:rowCount,{action:isLazy?'index':'okuma'});
   }
   if(!silent)setLoading(84,'Muaf listesi ve indeksler…','Aşama 4 · karar modeli hazırlanıyor.');
   await loadExemptions();
