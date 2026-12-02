@@ -2496,11 +2496,25 @@ def save_http_sources_config(payload):
     return http_sources_status()
 
 
-def record_security_status():
+_RECORD_SECURITY_CACHE={'at':0.0,'value':None}
+_RECORD_SECURITY_CACHE_LOCK=threading.RLock()
+_RECORD_SECURITY_TTL_SEC=45.0
+
+def record_security_status(*, force:bool=False):
+    """Cached — panel_approval may read UNC PANEL_YETKILERI.json (hangs → health soft timeout)."""
+    now=time.time()
+    with _RECORD_SECURITY_CACHE_LOCK:
+        cached=_RECORD_SECURITY_CACHE.get('value')
+        if (not force) and cached is not None and (now-float(_RECORD_SECURITY_CACHE.get('at') or 0))<_RECORD_SECURITY_TTL_SEC:
+            return dict(cached)
     cfg=load_config()
     allowed=central_security.final_record_allowed_here(cfg) is True
-    return {'sharedWritesEnabled':allowed,'mode':str(cfg.get('shared_write_mode','')),
+    value={'sharedWritesEnabled':allowed,'mode':str(cfg.get('shared_write_mode','')),
         'reason':'' if allowed else 'Kesin kayıt için yetkili Windows oturumu ve merkezi kayıt klasörü gerekir.'}
+    with _RECORD_SECURITY_CACHE_LOCK:
+        _RECORD_SECURITY_CACHE['value']=dict(value)
+        _RECORD_SECURITY_CACHE['at']=now
+    return value
 
 
 def source_access_state(cfg, sources, engine):
@@ -5968,15 +5982,24 @@ def _start_engine_rebuild_background(sources):
 def _active_index_db():
     return indexed_engine.active_index_db(APP_DIR)
 
-def _engine_snapshot(sources=None):
+def _engine_snapshot(sources=None, *, light:bool=False):
+    """Engine status for API responses.
+
+    light=True (monitor stamp-only): skip full index SHA + source quick_hash + SQLite
+    quality re-query so polls stay fast while INDEX rebuild / GIL work runs.
+    """
     global _ENGINE_LAST_ERROR
     if sources is None:
-        _,sources,_=source_snapshot_cached(force=False)
+        _,sources,_=source_snapshot_cached(force=False, light=True) if light else source_snapshot_cached(force=False)
     try:
-        state=indexed_engine.active_build_state(APP_DIR,sources or {})
+        state=indexed_engine.active_build_state(
+            APP_DIR, sources or {},
+            verify_integrity=not light,
+            signature=not light,
+        )
         # Fast boot: if local Index MISSING/CORRUPT, seed from 0-Database/KAYNAK_INDEKS once
         # before cold UNC rebuild. Never opens shared writable SQLite.
-        if not state.get('usable'):
+        if (not light) and not state.get('usable'):
             seed=_ensure_central_index_seed()
             if seed.get('seeded'):
                 state=indexed_engine.active_build_state(APP_DIR,sources or {})
@@ -6000,7 +6023,11 @@ def _engine_snapshot(sources=None):
         elif build_state.get('error') and not state.get('ready'):
             state['status']='FAILED'
         idx=Path(state.get('indexDb') or (indexed_engine.storage_root(APP_DIR)/'talep_index.sqlite'))
-        quality=indexed_engine.quality_summary(idx) if state.get('usable') else {'level':'CRITICAL','critical':1,'warning':0,'findingTypes':1,'findings':[]}
+        if light:
+            # Manifest quality already on state; avoid SQLite open during soft polls.
+            quality=state.get('quality') or {'level':'NORMAL','critical':0,'warning':0,'findingTypes':0,'findings':[]}
+        else:
+            quality=indexed_engine.quality_summary(idx) if state.get('usable') else {'level':'CRITICAL','critical':1,'warning':0,'findingTypes':1,'findings':[]}
         return {
             **state,
             'engine':'PARQUET_SQLITE_INDEX',
@@ -7147,9 +7174,10 @@ class Handler(BaseHTTPRequestHandler):
                 sources0 = _normalize_kesif_roles_in_sources(sources0)
                 unchanged, stamp = revision_runtime.monitor_stamp_unchanged(sources0)
                 if unchanged:
-                    engine0=_engine_snapshot(sources0)
+                    # light engine: no full index SHA / source quick_hash (Halit soft timeout).
+                    engine0=_engine_snapshot(sources0, light=True)
                     access0=source_access_state(cfg0,sources0,engine0)
-                    health0=DATA_ARCH_V2.health(engine0,engine0.get('quality') or {}, sources0 or {}) if not light else {'sources':[]}
+                    health0={'sources':[],'light':True,'stampOnly':True}
                     warn_h=float(cfg0.get('freshness_warn_hours') or revision_runtime.SOURCE_FRESHNESS_WARN_HOURS)
                     return self._send_json({
                         'ok': True, 'monitor': True, 'stampOnly': True, 'monitorStamp': stamp,

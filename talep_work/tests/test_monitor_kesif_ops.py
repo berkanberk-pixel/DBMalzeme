@@ -59,7 +59,14 @@ class ClientMonitorSoftTests(unittest.TestCase):
         poll = js[js.index('async function pollSourceUpdateStatus'):js.index('async function sourceUpdateChoice')]
         self.assertIn("logSourceOp('MONITOR',usable?'soft'", poll)
         self.assertIn('/api/files?monitor=1&ts=', poll)
-        self.assertIn('20000', poll)
+        self.assertIn('45000', poll)
+        self.assertIn('engine usable — poll gecikti', poll)
+
+    def test_monitor_stamp_uses_light_engine(self):
+        py = (ROOT / 'server.py').read_text(encoding='utf-8')
+        start = py.index("if route == '/api/files':")
+        chunk = py[start:start + 5500]
+        self.assertIn('_engine_snapshot(sources0, light=True)', chunk)
 
 
 class KesifRoleOpsGridTests(unittest.TestCase):

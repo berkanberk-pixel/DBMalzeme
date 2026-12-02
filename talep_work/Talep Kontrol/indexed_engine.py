@@ -363,6 +363,12 @@ _INTEGRITY_HASH_LOCK=threading.RLock()
 
 
 def _verified_hash(path, expected):
+    """SHA-256 check with stamp cache.
+
+    Same size/mtime stamp ⇒ reuse hash (no forced TTL rehash). Poll/health used to
+    re-hash multi‑hundred‑MB index DBs every 30s → GIL starve → “Yerel servis yanıt
+    vermedi” / “Bağlantı kontrolü gecikti” while engine stayed READY/usable.
+    """
     path=Path(path)
     if not isinstance(expected,str) or not re.fullmatch(r'[a-f0-9]{64}',expected):
         raise ValueError('Yerel veri için SHA-256 doğrulama bilgisi eksik: '+path.name)
@@ -370,14 +376,16 @@ def _verified_hash(path, expected):
     key=str(path.resolve())
     with _INTEGRITY_HASH_LOCK:
         old=_INTEGRITY_HASH_CACHE.get(key)
-        if not old or old[0]!=stamp or time.monotonic()-old[2]>=30:
+        # Stamp match is authoritative for local ACTIVE builds; only rehash on change.
+        if old and old[0]==stamp:
+            actual=old[1]
+        else:
             actual=file_sha256(path)
             after=path.stat()
             if stamp!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns):
                 raise ValueError('Yerel veri doğrulama sırasında değişti: '+path.name)
             if len(_INTEGRITY_HASH_CACHE)>256:_INTEGRITY_HASH_CACHE.clear()
             _INTEGRITY_HASH_CACHE[key]=(stamp,actual,time.monotonic())
-        else:actual=old[1]
     if actual!=expected:raise ValueError('Yerel veri bütünlüğü uyuşmuyor: '+path.name)
 
 
@@ -439,18 +447,32 @@ def active_manifest_path(app_dir:Path)->Path:
     b=resolve_active_build(app_dir);return Path(b.get('manifestPath') or (storage_root(app_dir)/'INDEX_MANIFEST.json'))
 
 
-def active_build_state(app_dir:Path,sources:Dict[str,Any])->Dict[str,Any]:
-    app_dir=Path(app_dir);sig=current_signature(sources or {})
+def active_build_state(app_dir:Path,sources:Dict[str,Any],*,verify_integrity:bool=True,signature:bool=True)->Dict[str,Any]:
+    """ACTIVE index status.
+
+    verify_integrity=False / signature=False: monitor/health-friendly path — skip full
+    index SHA and source quick_hash so HTTP polls stay under soft client timeouts while
+    MB51 INDEX / SQLITE_INDEX work holds the GIL.
+    """
+    app_dir=Path(app_dir)
+    sig={'digest':'','files':[]}
+    if signature:
+        try:
+            sig=current_signature(sources or {})
+        except Exception as exc:
+            return {'ready':False,'usable':False,'status':'CORRUPT','sourceIndexMatch':False,'integrityVerified':False,'lastError':str(exc)}
     try:
         b=resolve_active_build(app_dir)
-        if b:verify_build_integrity(b)
+        if b and verify_integrity:
+            verify_build_integrity(b)
     except (OSError,ValueError,TypeError) as exc:
         return {'ready':False,'usable':False,'status':'CORRUPT','sourceIndexMatch':False,'integrityVerified':False,'lastError':str(exc)}
     if not b:
         return {'ready':False,'status':'MISSING','buildId':'','sourceDigest':sig.get('digest',''),'indexSourceDigest':'','sourceIndexMatch':False}
     index_db=Path(b['indexDb']);manifest_path=Path(b['manifestPath']);m=load_manifest(manifest_path)
     schema_ok=m.get('engine_version')==ENGINE_VERSION and int(m.get('schema_version') or 0)==INDEX_SCHEMA_VERSION
-    digest_match=m.get('digest')==sig.get('digest')
+    digest_match=(not signature) or (m.get('digest')==sig.get('digest'))
+    # Light/monitor: trust pointer + files; skip re-SHA. Hourly integrity scheduler still verifies.
     usable=index_db.exists() and manifest_path.exists() and (schema_ok or bool(b.get('legacy')))
     ready=usable and schema_ok and digest_match
     parquet_files=[]
@@ -459,8 +481,9 @@ def active_build_state(app_dir:Path,sources:Dict[str,Any])->Dict[str,Any]:
         fp=(p_root/info.get('file','')) if p_root else Path(info.get('path') or '')
         parquet_files.append({'sourceFile':name,'path':str(fp),'sha256':info.get('sha256',''),'rows':info.get('rows',0)})
     return {
-        'integrityVerified':True,'ready':bool(ready),'usable':bool(usable),'status':'READY' if ready else ('STALE' if usable else 'MISSING'),
-        'buildId':m.get('build_id') or b.get('build_id') or 'LEGACY','sourceDigest':sig.get('digest',''),
+        'integrityVerified':bool(verify_integrity),'ready':bool(ready),'usable':bool(usable),
+        'status':'READY' if ready else ('STALE' if usable else 'MISSING'),
+        'buildId':m.get('build_id') or b.get('build_id') or 'LEGACY','sourceDigest':sig.get('digest','') or m.get('digest',''),
         'indexSourceDigest':m.get('digest',''),'sourceIndexMatch':bool(digest_match),'indexDb':str(index_db),
         'manifestPath':str(manifest_path),'parquetRoot':str(p_root) if p_root else '',
         'builtAt':m.get('built_at',''),'indexHash':m.get('index_sha256',''),'manifestHash':b.get('manifest_sha256') or '',
@@ -468,6 +491,7 @@ def active_build_state(app_dir:Path,sources:Dict[str,Any])->Dict[str,Any]:
         'rulesetHash':(m.get('ruleset') or {}).get('hash',''),'quality':m.get('quality') or {},
         'engineVersion':m.get('engine_version',''),'schemaVersion':m.get('schema_version',0),'legacy':bool(b.get('legacy')),
         'seededFromCentral':bool(b.get('seeded_from_central')),
+        'light':not (verify_integrity and signature),
     }
 
 
