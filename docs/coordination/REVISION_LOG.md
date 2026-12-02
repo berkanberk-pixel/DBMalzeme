@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## DEPO-BIRIM-002 — 2026-12-02 — Kaynak-hedef depo/birim (5100141078)
+
+- Halit / DTK-41: Kontrol Et toast `…5100141078: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı` (#28 sonrası kalan boşluk).
+- Yol: `runCheck` → `refreshCapacityProjection` → `capacity_source_facts.read_facts` → F-010 `depot_discovery_issued` → `depot_actual` → `scope_from_reservation` / `reconcile_connection`.
+- Kalan kök: (1) ZMM048 `''` vs dolu birim, MB52 plant yedeği yokken kardeş satır birleşmiyordu; (2) `depot_actual` UNIQUE_STOCK_LEGS ile kurtarsa bile `reconcile_connection` ZMM048 varken `scope_from_reservation`’ı yeniden çağırıp aynı toast’a düşüyordu.
+- Düzeltme: `master_unit` malzeme geneli yedek; `_collapse_uom_scopes`; `reconcile_connection` ZMM048 belirsizken UNIQUE_STOCK_LEGS; UI `normalizeUomAlias` (ADT/AD).
+- Test: `tests.test_depo_birim_dogrulama` (+ keşif/MB51). Belirsiz 3+ stok bacağı / gerçek farklı depolar fail-closed.
+- PR branch: `cursor/depo-birim-5100141078-6287`.
+
 ## AKTIF-GH-003 — 2026-12-02 — GitHub PAT DPAPI: crypt32 GetProcAddress + local fallback
 
 - Halit / DTK-40: #27 (crypt32) main’de ve Release `aktif-talep-784bbc631dcee694` içinde; kullanıcı hâlâ `function 'CryptProtectData' not found` görüyor → büyük olasılıkla UNC/istemci eski Aktif (`talep-b3073d…` advapi32) veya kırılgan ctypes attribute lookup.
