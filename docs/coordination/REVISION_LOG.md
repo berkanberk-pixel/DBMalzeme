@@ -8,6 +8,20 @@
 - Test: `tests.test_control_records_archive`.
 - PR branch: `cursor/kesin-kayit-arsiv-filtre-e11c`.
 
+## AKTIF-PUB-002 — 2026-12-02 — PR #22 merge + ops runbook
+
+- Merge: PR #22 → `main` `d2abb76694daf568b2980e2e0a7939852daf3342`; feature dalı silindi; merge CI Aktif Release üretir.
+- Cloud token Actions variables / runner registration için 403 → Halit one-time: `docs/aktif-publish/OPS_RUNBOOK.md` (PAT + Task Scheduler path B önerilir; self-hosted path A opsiyonel).
+- UNC kimlik bilgisi uydurulmadı / kaydedilmedi.
+
+## AKTIF-PUB-001 — 2026-12-02 — GitHub Aktif otomatik yayın hattı
+
+- Halit: manuel GitHub ZIP indirmeyi bırak; `main` sonrası Aktif zip+manifest → UNC `9-Uygulama\Aktif`; istemci `otomatik_guncelleyici` aynı kalsın.
+- Repo: `tools/aktif_publish/build_aktif_package.py` (önceki ZIP overlay + `yayin_yonetimi.validate_zip`); `Sync-AktifToUnc.ps1`; `Sync-AktifFromGitHub.ps1`.
+- CI: `.github/workflows/aktif-publish.yml` — `main` push → artifact + Release `aktif-<release_id>`; UNC job yalnız self-hosted `Windows`/`cedas` veya ops çekme betiği (cloud runner UNC’ye erişemez).
+- Docs: `docs/aktif-publish/README.md`. Test: `tests.test_build_aktif_package`.
+- Uygulama iş kuralı değişmedi; dağıtım otomasyonu.
+
 ## F010-KESIF-001 — 2026-12-01 — MB51 fiili keşif kalanından düşülür
 
 - Halit: «kalan keşifi neden hesaplamıyor» → F-010 onayı: MB51 gerçekleşenleri bakiyeden düş.

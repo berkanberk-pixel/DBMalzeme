@@ -3,6 +3,10 @@ Ortak yayın klasörü
 \\cedas.com\paylasim\GM_Planlama_Tesis_Direktorlugu\MALZEME YÖNETİMİ MÜDÜRLÜĞÜ\3 - Müdürlük Ortak Alan\1-Ortak Döküman Alanı\8-Talep Kontrol\9-Uygulama
 
 YAYIN
+Otomatik (tercih): main birleşince GitHub Actions Aktif zip+manifest üretir (Release aktif-<id>).
+Domain makinede: powershell -File tools\aktif_publish\Sync-AktifFromGitHub.ps1 -PruneOldPackages
+Ayrıntı: docs\aktif-publish\README.md
+Manuel (yedek):
 1. Mevcut Aktif\manifest.json dosyasının yedeğini alın.
 2. ZIP içindeki Aktif\Paketler altındaki yeni paket klasörünü, paket yolunu koruyarak ortak Aktif\Paketler klasörüne kopyalayın.
 3. Kopya tamamlandıktan sonra Aktif\manifest.json dosyasını değiştirin. Kurulu istemciler bu kaydı okuyarak güncellenir.
