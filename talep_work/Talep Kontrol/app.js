@@ -1322,18 +1322,23 @@ function normalizeData(){
   state.data.kesif=[];
 }
 
+function normalizeUomAlias(value){
+  const u=String(value||'').trim().toUpperCase();
+  return ({AD:'AD',ADT:'AD',ADET:'AD',M:'M',MT:'M','M.':'M','MT.':'M','KG.':'KG'}[u])||u;
+}
 function enrichEmptyReservationUoms(){
   // ZMM048 Giriş ölçü birimi boşken UI/kapasite isteğinde birim kaybolmasın:
   // tekil MB52 → SITE_MALZEMELER. Çakışan MB52 biriminde tahmin yok.
+  // ADT/AD gibi alias'lar aynı birim sayılır (sunucu unit() ile uyumlu).
   const byCode=new Map();
   for(const s of state.data.mb52||[]){
-    const code=String(s.materialCode||'').trim(),u=String(s.uom||'').trim();
+    const code=String(s.materialCode||'').trim(),u=normalizeUomAlias(s.uom);
     if(!code||!u)continue;
     if(!byCode.has(code))byCode.set(code,u);
     else if(byCode.get(code)&&byCode.get(code)!==u)byCode.set(code,'');
   }
   for(const m of state.data.materials||[]){
-    const code=String(m.materialCode||'').trim(),u=String(m.uom||'').trim();
+    const code=String(m.materialCode||'').trim(),u=normalizeUomAlias(m.uom);
     if(code&&u&&!byCode.get(code))byCode.set(code,u);
   }
   for(const r of state.data.zmm||[]){

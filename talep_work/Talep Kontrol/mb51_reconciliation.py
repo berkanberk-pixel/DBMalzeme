@@ -52,20 +52,55 @@ def header_scope(header, uom=''):
 
 
 def master_unit(connection, material, *plants):
-    """Tekil MB52 temel birimi; boş/çoklu plant biriminde '' (fail-closed)."""
-    plants = [text(p) for p in plants if text(p)]
+    """Tekil MB52 temel birimi; boş/çoklu plant biriminde '' (fail-closed).
+
+    Önce verilen üretim yerlerinde arar; bulunamazsa malzeme genelinde tekil
+    birime düşer (UI enrichEmptyReservationUoms ile aynı mantık). Çakışmada ''.
+    """
     code = text(material)
-    if not code or not plants:
+    if not code:
         return ''
-    placeholders = ','.join('?' for _ in plants)
+    plants = [text(p) for p in plants if text(p)]
+    if plants:
+        placeholders = ','.join('?' for _ in plants)
+        rows = connection.execute(
+            f'SELECT DISTINCT uom FROM mb52 WHERE material_code=? AND plant IN ({placeholders})',
+            (code, *plants)).fetchall()
+        units = {unit(r[0]) for r in rows if text(r[0])}
+        if len(units) == 1:
+            return units.pop()
+        if len(units) > 1:
+            return ''
     rows = connection.execute(
-        f'SELECT DISTINCT uom FROM mb52 WHERE material_code=? AND plant IN ({placeholders})',
-        (code, *plants)).fetchall()
+        'SELECT DISTINCT uom FROM mb52 WHERE material_code=?', (code,)).fetchall()
     units = {unit(r[0]) for r in rows if text(r[0])}
     return units.pop() if len(units) == 1 else ''
 
 
 _SCOPE_KEYS = ('source_uy', 'source_dy', 'target_uy', 'target_dy', 'uom')
+
+
+def _collapse_uom_scopes(scopes):
+    """Aynı kaynak-hedef depoda '' ile dolu birimi tek kapsama indirger.
+
+    MB52 yedek birimi yokken bile kardeş ZMM048 satırındaki tekil dolu birim
+    boş birimi kapatır. Gerçekten çelişen dolu birimler fail-closed kalır.
+    """
+    by_depot = {}
+    for scope in scopes:
+        depot = scope[:4]
+        by_depot.setdefault(depot, set()).add(scope[4])
+    collapsed = set()
+    for depot, uoms in by_depot.items():
+        nonempty = {u for u in uoms if u}
+        if len(nonempty) == 1:
+            collapsed.add(depot + (next(iter(nonempty)),))
+        elif not nonempty:
+            collapsed.add(depot + ('',))
+        else:
+            for uom in uoms:
+                collapsed.add(depot + (uom,))
+    return collapsed
 
 
 def scope_from_reservation(connection, reservation, material):
@@ -84,6 +119,7 @@ def scope_from_reservation(connection, reservation, material):
             if filled:
                 scope['uom'] = filled
         scopes.add(tuple(scope[k] for k in _SCOPE_KEYS))
+    scopes = _collapse_uom_scopes(scopes)
     if len(scopes) != 1:
         raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
     return dict(zip(_SCOPE_KEYS, scopes.pop()))
@@ -281,21 +317,33 @@ def reconcile_connection(connection, reservation, material, approved_qty=0, scop
         scope=dict(scope)
         if any(r.get('route_layout')=='STOCK_LEDGER' for r in rows):
             current=connection.execute('SELECT COUNT(*) FROM zmm048 WHERE reservation_no=? AND material_code=?',(text(reservation),text(material))).fetchone()[0]
+            legs={(text(r.get('plant')),text(r.get('dy'))) for r in rows
+                  if text(r.get('plant')) and text(r.get('dy'))}
+            expected={(scope['source_uy'],scope['source_dy']),(scope['target_uy'],scope['target_dy'])}
+            unique_legs=(all(scope.get(k) for k in _SCOPE_KEYS) and len(legs)==2 and legs==expected
+                         and (scope['source_uy'],scope['source_dy'])!=(scope['target_uy'],scope['target_dy']))
             if current:
-                reference=scope_from_reservation(connection,reservation,material)
-                if any(reference[k]!=scope[k] for k in ('source_uy','source_dy','target_uy','target_dy','uom')):
-                    return unknown('MB51 stok satırı ile rezervasyonun kaynak/hedef/birim kapsamı uyuşmuyor.')
-                scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_ZMM048_SCOPE')
+                try:
+                    reference=scope_from_reservation(connection,reservation,material)
+                except ValueError:
+                    # ZMM048 birim/kapsam belirsizken (ör. '' vs AD, MB52 yedeksiz)
+                    # depot_actual UNIQUE_STOCK_LEGS ile kurtarmış olabilir; aynı
+                    # stok bacağı eşleşmesi burada da kabul edilir — aksi halde
+                    # keşif fiili aynı toast ile yeniden düşer.
+                    if unique_legs:
+                        scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_STOCK_LEGS')
+                    else:
+                        return unknown('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
+                else:
+                    if any(reference[k]!=scope[k] for k in ('source_uy','source_dy','target_uy','target_dy','uom')):
+                        return unknown('MB51 stok satırı ile rezervasyonun kaynak/hedef/birim kapsamı uyuşmuyor.')
+                    scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_ZMM048_SCOPE')
             elif scope.get('historicalControlId'):
                 scope.update(stockLedgerScopeVerified=True,scopeEvidence='VERIFIED_COMMITTED_RECORD_SCOPE')
             else:
                 # ZMM048 düşmüş tamamlanmış nakil: yalnız stok bacakları tekil
                 # kaynak+hedef olarak sağlanan kapsamla birebir örtüşüyorsa kabul.
-                legs={(text(r.get('plant')),text(r.get('dy'))) for r in rows
-                      if text(r.get('plant')) and text(r.get('dy'))}
-                expected={(scope['source_uy'],scope['source_dy']),(scope['target_uy'],scope['target_dy'])}
-                if (all(scope.get(k) for k in _SCOPE_KEYS) and len(legs)==2 and legs==expected
-                        and (scope['source_uy'],scope['source_dy'])!=(scope['target_uy'],scope['target_dy'])):
+                if unique_legs:
                     scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_STOCK_LEGS')
                 else:
                     return unknown('Teslim eden depo MB51 çıktısında yok; benzersiz rezervasyon veya doğrulanmış kayıt kapsamı gerekli.')

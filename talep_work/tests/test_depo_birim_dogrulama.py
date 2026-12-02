@@ -126,6 +126,48 @@ class DepoBirimDogrulamaTests(unittest.TestCase):
             mb51.scope_from_reservation(c, 'R1', '5100142615')
         self.assertIn('kaynak-hedef depo ve birim', str(ctx.exception))
 
+    def test_sibling_uom_collapse_without_mb52_plants(self):
+        """5100141078: ZMM048 '' vs AD; MB52 yalnız başka ÜY'de → kardeş birim birleşir."""
+        c = self._connection()
+        # Plant-scoped master_unit fails; material-wide fallback still AD.
+        c.execute("INSERT INTO mb52 VALUES ('5100141078','6599','ADT','YENI',1,10)")
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-1078','5100141078','X',100,'','6510','Y200','6520','Y206')""")
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-1078','5100141078','X',50,'AD','6510','Y200','6520','Y206')""")
+        scope = mb51.scope_from_reservation(c, 'R-1078', '5100141078')
+        self.assertEqual(scope['uom'], 'AD')
+        self.assertEqual(scope['source_dy'], 'Y200')
+
+    def test_ambiguous_zmm048_uom_recovers_via_unique_stock_legs(self):
+        """ZMM048 birim çelişkisi + 2 stok bacağı: keşif fiili düşmez (reconcile yeniden kırmaz)."""
+        c = self._connection()
+        c.execute("INSERT INTO depots VALUES ('6520','Y206','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6520','Y206',1000)")
+        c.execute("INSERT INTO mb52 VALUES ('5100141078','6520','M','YENI',5,50)")
+        c.execute("INSERT INTO mb52 VALUES ('5100141078','6510','M','YENI',5,50)")
+        c.execute("""INSERT INTO kesif VALUES
+            ('Y206','5100141078','K','M','',9000,9000,0,0,'KET_Verileri',1)""")
+        # Boş satır MB52 ile M olur; ST kardeş birim → scope_from_reservation fail.
+        # depot_actual stock_legs + reconcile UNIQUE_STOCK_LEGS ile keşif fiili korunur.
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-1078B','5100141078','X',100,'','6510','Y200','6520','Y206')""")
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-1078B','5100141078','X',50,'ST','6510','Y200','6520','Y206')""")
+        self._stock_ledger_pair(c, 'R-1078B', '5100141078', ('6510', 'Y200'), ('6520', 'Y206'), 3000)
+        with self.assertRaises(ValueError):
+            mb51.scope_from_reservation(c, 'R-1078B', '5100141078')
+        out = facts.read_facts(
+            c,
+            {'targetUY': '6520', 'targetDY': 'Y206', 'sourceUY': '6510',
+             'materials': [{'materialCode': '5100141078'}]},
+            [],
+            {},
+        )
+        mat = out['materials']['5100141078']
+        self.assertEqual(mat['discoveryGiven'], 3000.0)
+        self.assertEqual(mat['discoveryRemaining'], 6000.0)
+
 
 if __name__ == '__main__':
     unittest.main()
