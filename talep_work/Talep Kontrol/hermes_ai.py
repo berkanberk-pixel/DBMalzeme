@@ -67,14 +67,15 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
 
 
 def _dpapi_protect(plain: bytes) -> bytes:
+    # CryptProtectData / CryptUnprotectData live in crypt32.dll (not advapi32).
     import ctypes
     from ctypes import wintypes
 
     class DATA_BLOB(ctypes.Structure):
         _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
 
-    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
-    crypt_protect = advapi.CryptProtectData
+    crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
+    crypt_protect = crypt32.CryptProtectData
     crypt_protect.argtypes = [
         ctypes.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes.POINTER(DATA_BLOB),
         ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),
@@ -97,14 +98,15 @@ def _dpapi_protect(plain: bytes) -> bytes:
 
 
 def _dpapi_unprotect(blob: bytes) -> bytes:
+    # CryptProtectData / CryptUnprotectData live in crypt32.dll (not advapi32).
     import ctypes
     from ctypes import wintypes
 
     class DATA_BLOB(ctypes.Structure):
         _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
 
-    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
-    crypt_unprotect = advapi.CryptUnprotectData
+    crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
+    crypt_unprotect = crypt32.CryptUnprotectData
     crypt_unprotect.argtypes = [
         ctypes.POINTER(DATA_BLOB), ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(DATA_BLOB),
         ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB),

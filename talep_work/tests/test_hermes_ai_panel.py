@@ -90,6 +90,18 @@ class HermesAiPanelTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 srv.hermes_require_admin()
 
+    def test_dpapi_binds_crypt32_not_advapi32(self):
+        """Regression: CryptProtectData lives in crypt32.dll; advapi32 → 'function not found' on Windows."""
+        src = (ROOT / 'hermes_ai.py').read_text(encoding='utf-8')
+        self.assertRegex(src, r"WinDLL\(\s*['\"]crypt32['\"]")
+        self.assertNotRegex(src, r"WinDLL\(\s*['\"]advapi32['\"]")
+        self.assertIn('CryptProtectData', src)
+        self.assertIn('CryptUnprotectData', src)
+        # Shared path: GitHub PAT uses the same Hermes protect helpers.
+        gap_src = (ROOT / 'github_aktif_pull.py').read_text(encoding='utf-8')
+        self.assertIn('import hermes_ai as _sec', gap_src)
+        self.assertIn('_sec.protect_secret', gap_src)
+
 
 if __name__ == '__main__':
     unittest.main()
