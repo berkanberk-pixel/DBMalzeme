@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## AKTIF-GH-002 — 2026-12-02 — GitHub PAT DPAPI: crypt32 bağlama düzeltmesi
+
+- Halit / DTK-38: Veri Merkezi → Aktif Paket «Jetonu kaydet» hatası: `function 'CryptProtectData' not found`.
+- Kök neden: `hermes_ai._dpapi_protect/_dpapi_unprotect` DPAPI’yi `advapi32` üzerinden bağlıyordu; `CryptProtectData`/`CryptUnprotectData` `crypt32.dll` içindedir. GitHub PAT aynı Hermes `protect_secret` yolunu kullanır.
+- Düzeltme: `WinDLL('crypt32')`. Linux/test yolu (`local_secrets`) değişmedi.
+- Test: `test_hermes_ai_panel.test_dpapi_binds_crypt32_not_advapi32` + mevcut secret roundtrip.
+- PR branch: `cursor/github-pat-dpapi-crypt32-5523`.
+
 ## DIAG-CTRLQ-003 — 2026-12-02 — Tanı canlı loading (micro spinner + progress)
 
 - Halit: Ctrl+Q Tanı’da onaylı mock — görevde micro spinner + `MB52 12480/20859 satır`; log satırında spinner + eylem (`okuma`/`index`/`yazma`) + dosya/satır.
