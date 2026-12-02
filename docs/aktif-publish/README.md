@@ -36,18 +36,22 @@ Yerel klasörden UNC’ye:
 powershell -File tools\aktif_publish\Sync-AktifToUnc.ps1 -SourceAktif .\Aktif -PruneOldPackages
 ```
 
+**Halit one-time setup** (Task Scheduler, PAT, optional self-hosted runner, checklist):
+[OPS_RUNBOOK.md](./OPS_RUNBOOK.md)
+
 ## Secrets / variables
 
-| Ad | Tür | Gerekli mi | Ne için |
-|---|---|---|---|
-| `GITHUB_TOKEN` | Actions built-in | Evet (otomatik) | Release + artifact yazma (`contents: write`) |
-| `GH_TOKEN` / `GITHUB_TOKEN` | Ops PC ortamı | Private repo’da evet | `Sync-AktifFromGitHub.ps1` Release indirme |
-| `vars.AKTIF_UNC_SELF_HOSTED` | Repository variable | Opsiyonel | `'true'` ise `publish-unc` işi çalışır |
-| `vars.AKTIF_UNC_ROOT` | Repository variable | Opsiyonel | Boşsa `config.json` → `update_share` |
-| Self-hosted runner labels | Runner | `publish-unc` için | `self-hosted`, `Windows`, `cedas` |
+| Ad | Tür | Gerekli mi | Ne için | Kim ayarlar |
+|---|---|---|---|---|
+| `GITHUB_TOKEN` | Actions built-in | Evet (otomatik) | Release + artifact yazma (`contents: write`) | — |
+| `GH_TOKEN` / `GITHUB_TOKEN` | Ops PC ortamı | Private repo’da evet | `Sync-AktifFromGitHub.ps1` Release indirme | Halit (domain PC) |
+| `vars.AKTIF_UNC_SELF_HOSTED` | Repository variable | Path A | `'true'` ise `publish-unc` işi çalışır | Halit (admin `gh` / UI) |
+| `vars.AKTIF_UNC_ROOT` | Repository variable | Opsiyonel | Boşsa `config.json` → `update_share` | Halit |
+| Self-hosted runner labels | Runner | Path A | `self-hosted`, `Windows`, `cedas` | Halit |
 
 SMB kullanıcı/şifre secret’ı **gerekmez** self-hosted/domain makine zaten UNC ACL ile yazıyorsa.
-Cloud runner’dan SMB denemeyin.
+Cloud runner’dan SMB denemeyin. Cloud agent Actions variables/runner token API’sine 403 alır;
+repo admin (Halit) ayarlar — ayrıntı runbook’ta.
 
 ## Yerel / CI paket üretimi
 
