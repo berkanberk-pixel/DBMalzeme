@@ -5926,7 +5926,15 @@ _ENGINE_BUILD_STATE_LOCK=threading.RLock()
 
 def _engine_build_state():
     with _ENGINE_BUILD_STATE_LOCK:
-        return dict(_ENGINE_BUILD_STATE)
+        state=dict(_ENGINE_BUILD_STATE)
+    # Tanı canlı ilerleme (okuma/index/yazma) — Ctrl+Q poll.
+    try:
+        prog=indexed_engine.get_build_progress()
+    except Exception:
+        prog={}
+    if prog:
+        state['progress']=prog
+    return state
 
 def _start_engine_rebuild_background(sources):
     # Veri Yenile butonu buyuk CSV/Parquet rebuild'ini beklemez. Tek bir
@@ -5937,6 +5945,10 @@ def _start_engine_rebuild_background(sources):
         if _ENGINE_BUILD_STATE.get('building'):
             return False
         _ENGINE_BUILD_STATE.update({'building':True,'startedAt':time.strftime('%Y-%m-%dT%H:%M:%S'),'finishedAt':'','error':''})
+    try:
+        indexed_engine.set_build_progress(phase='index', source='INDEX', detail='INDEX başlıyor', active=True)
+    except Exception:
+        pass
     snap=sources
     def worker():
         try:
@@ -5945,6 +5957,8 @@ def _start_engine_rebuild_background(sources):
         except Exception as exc:
             err=str(exc)
         finally:
+            try:indexed_engine.clear_build_progress()
+            except Exception:pass
             with _ENGINE_BUILD_STATE_LOCK:
                 _ENGINE_BUILD_STATE.update({'building':False,'finishedAt':time.strftime('%Y-%m-%dT%H:%M:%S'),'error':err})
             _schedule_silent_accept_drain(delay_sec=0.3)
@@ -6041,6 +6055,8 @@ def _rebuild_engine(sources=None, changed_sources=None, row_diffs=None):
             return result
         except Exception as exc:
             _ENGINE_LAST_ERROR=str(exc)
+            try:indexed_engine.clear_build_progress()
+            except Exception:pass
             raise
 
 

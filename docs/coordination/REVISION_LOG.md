@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## DIAG-CTRLQ-003 — 2026-12-02 — Tanı canlı loading (micro spinner + progress)
+
+- Halit: Ctrl+Q Tanı’da onaylı mock — görevde micro spinner + `MB52 12480/20859 satır`; log satırında spinner + eylem (`okuma`/`index`/`yazma`) + dosya/satır.
+- Backend: `indexed_engine` build progress (`get/set/clear_build_progress`, satır tahmini, okuma/index/yazma); `_engine_build_state.progress`; `/api/engine-status` poll.
+- UI: `app.js` canlı log (`diagLiveLog`), `applyEngineProgress` / `pollDiagEngineProgress`; `styles.css` `.diag-micro-spin`.
+- Test: `test_tani_live_loading.py` + `test_halit_ux_ops` genişletme.
+- PR branch: `cursor/tani-live-loading-bc23`. İş kuralı / keşif formülü değişmedi.
+
 ## AKTIF-GH-001 — 2026-12-02 — Veri Merkezi: GitHub’dan çek (UNC↔GH dual-source)
 
 - Halit: Uygulama içi GitHub pull onayı + UNC Aktif vs `aktif-*` Release karşılaştırması; daha yeni olan uygulanır (GitHub-only değil).

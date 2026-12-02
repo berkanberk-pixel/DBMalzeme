@@ -1472,15 +1472,23 @@ body.ui-reference-20260928 #decisionView .data-health{display:block!important;ma
 .diag-task-list{overflow:auto;flex:1;display:flex;flex-direction:column;gap:6px}
 .diag-task{border:1px solid rgba(120,170,210,.18);border-radius:8px;padding:8px 10px;background:rgba(12,28,44,.55)}
 .diag-task .diag-task-name{font-weight:700;color:#9fd3ff}
-.diag-task .diag-task-st{font-size:11px;margin-top:2px}
+.diag-task .diag-task-st{font-size:11px;margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .diag-task .diag-task-detail{color:#c5d5e4;font-size:11px;margin-top:4px;word-break:break-word}
 .diag-task.is-running .diag-task-st{color:#f0d59a}
+.diag-task.is-running .diag-task-live{color:#7dffa8;font-weight:600}
 .diag-task.is-ok .diag-task-st{color:#b8f0c8}
 .diag-task.is-err .diag-task-st{color:#ff9aa8}
 .diag-snap-meta{margin-top:10px;white-space:pre-wrap;word-break:break-word}
 .diag-log{overflow:auto;flex:1;padding:4px 2px}
-.diag-log-line{display:grid;grid-template-columns:58px 78px 86px 64px 1fr;gap:8px;padding:4px 0;border-bottom:1px solid rgba(120,160,200,.12)}
-.diag-log-line .ops-ts{color:#7ea0bb}.diag-log-line .ops-src{color:#9fd3ff;font-weight:700}.diag-log-line .ops-st{color:#b8f0c8}.diag-log-line .ops-rows{color:#f0d59a}.diag-log-line .ops-detail{color:#c5d5e4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diag-log-line{display:grid;grid-template-columns:58px 78px 72px 72px 1fr;gap:8px;padding:4px 0;border-bottom:1px solid rgba(120,160,200,.12);align-items:center}
+.diag-log-line.is-live{background:rgba(20,48,72,.35)}
+.diag-log-line .ops-ts{color:#7ea0bb}.diag-log-line .ops-src{color:#9fd3ff;font-weight:700}
+.diag-log-line .ops-st{color:#b8f0c8;display:inline-flex;align-items:center;gap:5px}
+.diag-log-line .ops-st.is-live-st{color:#d7e6f2}
+.diag-log-line .ops-action{color:#9ec8ef;font-weight:600;text-transform:lowercase}
+.diag-log-line .ops-rows{color:#f0d59a}.diag-log-line .ops-detail{color:#c5d5e4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diag-micro-spin{width:11px;height:11px;border-radius:50%;border:1.5px solid rgba(190,220,240,.28);border-top-color:#e8f4ff;display:inline-block;flex:0 0 auto;animation:diagMicroSpin .7s linear infinite;vertical-align:-1px}
+@keyframes diagMicroSpin{to{transform:rotate(360deg)}}
 .diag-log-line.status-timeout .ops-st,.diag-log-line.status-accept-error .ops-st,.diag-log-line.status-bad .ops-st,.diag-log-line.status-error .ops-st,.diag-log-line.status-warn .ops-st{color:#ff9aa8}
 @media(max-width:760px){
   .diag-console{padding:10px}

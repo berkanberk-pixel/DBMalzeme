@@ -14,6 +14,83 @@ from parquet_minimal import csv_to_parquet, verify_parquet_container, quick_hash
 ENGINE_VERSION='3.13.0-integrity'
 INDEX_SCHEMA_VERSION=7
 
+# Ctrl+Q Tanı canlı ilerleme (okuma/index/yazma). Ortak yazılabilir SQLite yok.
+_BUILD_PROGRESS_LOCK=threading.RLock()
+_BUILD_PROGRESS={
+    'active':False,
+    'phase':'',          # okuma | index | yazma
+    'source':'',
+    'file':'',
+    'path':'',
+    'row':0,
+    'total':0,
+    'detail':'',
+    'updatedAt':'',
+}
+
+
+def get_build_progress()->Dict[str,Any]:
+    with _BUILD_PROGRESS_LOCK:
+        return dict(_BUILD_PROGRESS)
+
+
+def clear_build_progress()->None:
+    with _BUILD_PROGRESS_LOCK:
+        _BUILD_PROGRESS.update({
+            'active':False,'phase':'','source':'','file':'','path':'',
+            'row':0,'total':0,'detail':'','updatedAt':'',
+        })
+
+
+def set_build_progress(*, phase:str='', source:str='', file:str='', path:str='',
+                       row:int=0, total:int=0, detail:str='', active:bool=True)->None:
+    with _BUILD_PROGRESS_LOCK:
+        _BUILD_PROGRESS.update({
+            'active':bool(active),
+            'phase':str(phase or ''),
+            'source':str(source or ''),
+            'file':str(file or ''),
+            'path':str(path or ''),
+            'row':int(row or 0),
+            'total':int(total or 0),
+            'detail':str(detail or ''),
+            'updatedAt':time.strftime('%Y-%m-%dT%H:%M:%S'),
+        })
+
+
+def _estimate_row_total(file_info:Dict[str,Any])->int:
+    """Hızlı satır tahmini (newline sayımı); UI ilerleme paydası için."""
+    try:
+        p=Path(file_info.get('path') or '')
+        if not p.is_file():
+            return 0
+        # Çok büyük dosyalarda tam sayım pahalı değil (binary chunk); yine de üst sınır.
+        total=0
+        with p.open('rb') as fh:
+            while True:
+                chunk=fh.read(1024*1024)
+                if not chunk:
+                    break
+                total+=chunk.count(b'\n')
+                if total>50_000_000:
+                    break
+        start=max(0,int(file_info.get('headerRow') or 0))
+        # başlık + boş satırlar için kaba düzeltme
+        return max(0, total - start - 1)
+    except Exception:
+        return 0
+
+
+def _progress_path_label(file_info:Dict[str,Any])->str:
+    raw=str(file_info.get('path') or file_info.get('name') or '')
+    if not raw:
+        return ''
+    # UNC/uzun yolu kısalt: kök…\dosya
+    name=Path(raw).name
+    if len(raw)<=64:
+        return raw
+    return raw[:28]+'…\\'+name
+
 
 def norm(v:Any)->str:
     s=str(v or '').strip().lower().replace('ı','i')
@@ -150,16 +227,63 @@ def _open(file_info:Dict[str,Any]):
         enc=detect_encoding(p)
         return p.open('r',encoding=enc,errors='replace',newline='')
 
+_PROGRESS_CTX=threading.local()
+
+
+def _begin_file_progress(source:str, file_info:Dict[str,Any], phase:str='okuma')->int:
+    total=_estimate_row_total(file_info)
+    path=str(file_info.get('path') or '')
+    name=str(file_info.get('name') or (Path(path).name if path else '') or '')
+    set_build_progress(
+        phase=phase, source=str(source or '').upper(), file=name, path=_progress_path_label(file_info),
+        row=0, total=total, detail=f'{phase} · {name}' if name else phase, active=True,
+    )
+    _PROGRESS_CTX.source=str(source or '').upper()
+    _PROGRESS_CTX.file=name
+    _PROGRESS_CTX.path=_progress_path_label(file_info)
+    _PROGRESS_CTX.phase=phase
+    _PROGRESS_CTX.total=total
+    _PROGRESS_CTX.last_emit=0
+    return total
+
+
+def _emit_row_progress(row:int, *, every:int=750, force:bool=False)->None:
+    total=int(getattr(_PROGRESS_CTX,'total',0) or 0)
+    last=int(getattr(_PROGRESS_CTX,'last_emit',0) or 0)
+    if not force and row and (row-last)<every:
+        return
+    _PROGRESS_CTX.last_emit=row
+    src=str(getattr(_PROGRESS_CTX,'source','') or '')
+    name=str(getattr(_PROGRESS_CTX,'file','') or '')
+    path=str(getattr(_PROGRESS_CTX,'path','') or '')
+    phase=str(getattr(_PROGRESS_CTX,'phase','okuma') or 'okuma')
+    detail=''
+    if total>0:
+        detail=f'satır {row}/{total}'+(f' · {path}' if path else '')
+    elif row>0:
+        detail=f'satır {row}'+(f' · {path}' if path else '')
+    else:
+        detail=phase+(f' · {name}' if name else '')
+    set_build_progress(phase=phase, source=src, file=name, path=path, row=row, total=max(total,row), detail=detail, active=True)
+
+
 def _iter_rows(file_info:Dict[str,Any]):
     fh=_open(file_info)
     try:
         r=csv.reader(fh,delimiter=file_info.get('delimiter') or ';')
         start=max(0,int(file_info.get('headerRow') or 0)); headers=None
+        data_rows=0
         for i,row in enumerate(r):
             if i<start:continue
             if headers is None:
                 headers=row;yield ('__HEADER__',headers,i+1);continue
-            if any(str(x or '').strip() for x in row):yield ('__ROW__',row,i+1)
+            if any(str(x or '').strip() for x in row):
+                data_rows+=1
+                if getattr(_PROGRESS_CTX,'source',None):
+                    _emit_row_progress(data_rows)
+                yield ('__ROW__',row,i+1)
+        if getattr(_PROGRESS_CTX,'source',None) and data_rows:
+            _emit_row_progress(data_rows, force=True)
     finally:fh.close()
 
 
@@ -747,6 +871,7 @@ def _insert_source_delta(c: sqlite3.Connection, source: str, info: Dict[str, Any
     # dosya başına filtreli mini insert (ZMM098/MB52).
     count = 0
     for f in info.get('files') or []:
+        _begin_file_progress(source, f, phase='okuma')
         if source == 'ZMM098':
             count += _insert_z98_delta(c, f, touch_keys)
         elif source == 'MB52':
@@ -980,6 +1105,7 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
     index_db=build_dir/'talep_index.sqlite';manifest_path=build_dir/'INDEX_MANIFEST.json'
     stats={'sources':{},'started_at':time.time(),'engine_version':ENGINE_VERSION,'schema_version':INDEX_SCHEMA_VERSION,'build_id':build_id,'incremental':False,'rowDelta':False,'retainedMb51':0,'rowDiffs':row_diffs or {}};quality={}
     changed={str(x).upper() for x in (changed_sources or []) if str(x or '').strip()}
+    set_build_progress(phase='index', source='', file='', path='', row=0, total=0, detail='INDEX hazırlanıyor', active=True)
     try:
         previous=resolve_active_build(app_dir)
     except Exception:
@@ -1012,6 +1138,7 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
                 if source in row_delta_sources:
                     diff=(row_diffs or {}).get(source) or {}
                     touch=set(diff.get('removedKeys') or []) | set(diff.get('changedKeys') or []) | set(diff.get('addedKeys') or [])
+                    set_build_progress(phase='index', source=source, file='', path='', row=0, total=len(touch), detail=f'{source} satır delta', active=True)
                     deleted=_delete_keyed_rows(c, source, set(diff.get('removedKeys') or []) | set(diff.get('changedKeys') or []))
                     n=_insert_source_delta(c, source, (sources or {}).get(source) or {}, touch)
                     stats['sources'][f'_delta_{source}']={'source':source,'role':'ROW_DELTA','rows_indexed':n,'rows_deleted':deleted,'deltaKeys':len(touch)}
@@ -1026,6 +1153,7 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
             if source_u in row_delta_sources:continue
             for f in info.get('files') or []:
                 role=str(f.get('role') or '')
+                _begin_file_progress(source_u, f, phase='okuma')
                 if source_u=='MB51':n=_insert_mb51(c,f)
                 elif source_u=='MB52':n=_insert_mb52(c,f)
                 elif source_u=='ZMM098':n=_insert_z98(c,f)
@@ -1033,18 +1161,25 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
                 elif source_u=='KESIFLER':n=_insert_kesif(c,f)
                 elif source_u=='TANIMLAR':n=_insert_master(c,f)
                 else:n=0
+                set_build_progress(
+                    phase='index', source=source_u, file=str(f.get('name') or Path(f.get('path') or '').name),
+                    path=_progress_path_label(f), row=n, total=max(n,int(getattr(_PROGRESS_CTX,'total',0) or 0)),
+                    detail='dosya yazılıyor' if source_u=='KESIFLER' else f'{source_u} indeks · {n} satır', active=True,
+                )
                 stats['sources'][Path(f['path']).name]={'source':source_u,'role':role,'rows_indexed':n}
             if source_u=='MB51' and previous_db.is_file():
                 retained=_retain_mb51_history(c, previous_db)
                 stats['retainedMb51']=retained
                 if retained:
                     stats['sources'].setdefault('_mb51_history',{})['retained_rows']=retained
+        set_build_progress(phase='yazma', source='INDEX', file='talep_index.sqlite', path=str(index_db.name), row=0, total=0, detail='SQLite yazılıyor', active=True)
         _finalize(c);quality=_quality_checks(c,sources or {})
         c.execute('DELETE FROM meta')
         for k,v in [('engine_version',ENGINE_VERSION),('schema_version',str(INDEX_SCHEMA_VERSION)),('source_digest',sig['digest']),('build_id',build_id),('ruleset_version',rules['version']),('ruleset_hash',rules['hash']),('built_at',time.strftime('%Y-%m-%dT%H:%M:%S')),('incremental','1' if stats['incremental'] else '0'),('row_delta','1' if stats['rowDelta'] else '0')]:c.execute('INSERT INTO meta(key,value) VALUES(?,?)',(k,v))
         c.commit()
     finally:c.close()
     if quality.get('level')=='CRITICAL':
+        clear_build_progress()
         shutil.rmtree(build_dir,ignore_errors=True);shutil.rmtree(pqroot,ignore_errors=True)
         raise RuntimeError('Yeni indeks CRITICAL veri kalite kontrolünden geçemedi; mevcut ACTIVE indeks korunuyor.')
 
@@ -1063,7 +1198,14 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
             if source not in parquet_sources or not info:continue
             for f in info.get('files') or []:
                 p=Path(f['path']);target=pqroot/(p.stem+'.parquet')
-                res=csv_to_parquet(p,target,source_version=sig['digest'][:12],row_group_size=65536);verify_parquet_container(target);res['sha256']=file_sha256(target);parquet_stats[p.name]=res
+                _begin_file_progress(str(source).upper(), f, phase='yazma')
+                def _pq_prog(n, _src=str(source).upper(), _f=f):
+                    set_build_progress(
+                        phase='yazma', source=_src, file=str(_f.get('name') or p.name),
+                        path=_progress_path_label(_f), row=n, total=max(n,int(getattr(_PROGRESS_CTX,'total',0) or 0)),
+                        detail=f'parquet · {n} satır', active=True,
+                    )
+                res=csv_to_parquet(p,target,source_version=sig['digest'][:12],row_group_size=65536,progress=_pq_prog);verify_parquet_container(target);res['sha256']=file_sha256(target);parquet_stats[p.name]=res
         if use_incremental:
             for item in pqroot.iterdir():
                 if item.is_file() and item.suffix=='.parquet' and item.name not in parquet_stats:
@@ -1083,6 +1225,7 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
             if old.name!=build_id:shutil.rmtree(old,ignore_errors=True);shutil.rmtree(cache/'parquet'/'BUILDS'/old.name,ignore_errors=True)
     except Exception:pass
     stats.update({'finished_at':time.time(),'index_db':str(index_db),'manifest':str(manifest_path),'parquet':parquet_stats,'digest':sig['digest'],'build_id':build_id,'quality':quality,'pointer':str(pointer_path),'index_hash':index_hash,'manifest_hash':manifest_hash})
+    clear_build_progress()
     return stats
 
 
