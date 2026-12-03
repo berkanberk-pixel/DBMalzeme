@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## UI-GIVEN-001 — 2026-12-03 — Daha önce verilen kontrol ekranında (Getir)
+
+- Halit / DTK-45: «Daha Önce Verilen» Getir / kontrol workspace açılışında 0 kalıyordu; MB51 yalnız Kontrol Et → capacity sonrası doluyordu.
+- Yol: `renderReservation` / `renderManualWorkspace` → `ensureMb51DiscoveryProjection` (soft) → `ensureCommitmentContext` + `refreshCapacityProjection` → `buildContextFromRows` F-010 `discoveryGiven` → grid `given` / `remaining`.
+- Tesis proje satırı otomatik yazılmaz; soft hata workspace’i engellemez (given=0 kalabilir, tanıya uyarılır).
+- Test: `tests.test_daha_once_verilen_ui` (+ mevcut `test_kesif_mb51_remaining`).
+- PR branch: `cursor/daha-once-verilen-ui-ee1c` (timeouts PR #31 ile birleştirilmedi).
+
 ## DEPO-BIRIM-002 — 2026-12-02 — Kaynak-hedef depo/birim (5100141078)
 
 - Halit / DTK-41: Kontrol Et toast `…5100141078: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı` (#28 sonrası kalan boşluk).

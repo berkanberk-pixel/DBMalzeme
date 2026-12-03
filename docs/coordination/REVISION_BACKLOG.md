@@ -95,7 +95,7 @@ Kullanıcı kararı (2026-12-01): MB51 gerçekleşenleri bakiyeden düşülsün 
 
 Uygulama: `discoveryRemaining = planned − depot_discovery_issued`; evaluate diğer pending'i düşer; UI `given`/`remaining` kapasite yanıtından. Tesis çoklu projede PYP yok → fiili malzeme toplamına; tek projede projeye yazılır.
 
-Kabul koşulu: Birim testleri + Kontrol Et sonrası Mevcut Kalan / Daha Önce Verilen; UNC Aktif kopyası sonrası canlı doğrulama. Merge bu kaydı kapatmaz — PR incelemesi gerekir.
+Kabul koşulu: Birim testleri + kontrol ekranı (Getir / workspace açılışı) ve Kontrol Et sonrası Mevcut Kalan / Daha Önce Verilen; UNC Aktif kopyası sonrası canlı doğrulama. Merge bu kaydı kapatmaz — PR incelemesi gerekir. UI-GIVEN-001 Getir doldurmayı ekler; F-010 formül kaydı ayrıdır.
 
 ## F-011 — Test — Windows test sorunları
 

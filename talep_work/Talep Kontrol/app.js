@@ -1548,6 +1548,26 @@ async function refreshCapacityProjection(ctx){
   if(input!==JSON.stringify(capacityRequest(ctx)))throw new Error('Kapasite hesabı sırasında liste veya proje dağılımı değişti.');
   state.meta.capacityProjections[k]={input,result};
 }
+/** Getir / kontrol ekranı açılışında F-010 MB51 discoveryGiven doldurulsun (Kontrol Et beklemesin). Tesis proje satırı yazılmaz. Soft: hata workspace'i engellemez. */
+async function ensureMb51DiscoveryProjection(ctx,{soft=true}={}){
+  if(!ctx?.targetUY||!ctx?.targetDY)return false;
+  if(state.meta.sourceAccess&&state.meta.sourceAccess.current!==true)return false;
+  if(!capacityRequest(ctx).materials.length)return false;
+  const k=key(ctx.targetUY,ctx.targetDY);
+  state.meta.commitmentContexts??={};state.meta.capacityProjections??={};
+  const prevCommit=state.meta.commitmentContexts[k],prevCap=state.meta.capacityProjections[k];
+  try{
+    await ensureCommitmentContext(ctx.targetUY,ctx.targetDY);
+    await refreshCapacityProjection(ctx);
+    return !!capacityProjectionFor(ctx);
+  }catch(e){
+    if(soft){
+      if(prevCommit)state.meta.commitmentContexts[k]=prevCommit;else delete state.meta.commitmentContexts[k];
+      if(prevCap)state.meta.capacityProjections[k]=prevCap;else delete state.meta.capacityProjections[k];
+    }
+    throw e;
+  }
+}
 function commitmentDecisionReady(ctx){
   if(!ctx?.commitments?.verified)return false;
   return !capacityRequest(ctx).materials.length||!!capacityProjectionFor(ctx);
@@ -1975,7 +1995,18 @@ async function renderReservation(no){
   const sum0=$('#reservationSummary');if(sum0){sum0.className='reservation-summary muted';sum0.textContent='Keşif verisi hedef depo ve malzemeler için hazırlanıyor…'}
   try{await ensureKesifContext(baseRows[0].recvDY,baseRows.map(r=>r.materialCode).filter(code=>!isDiscoveryExempt(code)))}catch(e){console.error('Keşif bağlamı',e);state.diagnostics.push({level:'bad',text:'Keşif verisi hazırlanamadı: '+e.message,source:'KESIFLER'});toast('Keşif verisi hazırlanamadı: '+e.message)}
   if(state.ui.reservationNo!==renderNo)return;
-  const ctx=computeContext(no);if(!ctx){toast('Rezervasyon verisi hazırlanamadı.');return}
+  let ctx=computeContext(no);if(!ctx){toast('Rezervasyon verisi hazırlanamadı.');return}
+  // Halit / DTK-45: Daha önce verilen + Mevcut kalan keşif Getir anında MB51 (F-010) ile dolsun.
+  if(sum0){sum0.className='reservation-summary muted';sum0.textContent=`${no} · MB51 fiili (Daha önce verilen) hazırlanıyor…`}
+  try{
+    await ensureMb51DiscoveryProjection(ctx,{soft:true});
+    if(state.ui.reservationNo!==renderNo)return;
+    ctx=computeContext(no)||ctx;
+  }catch(e){
+    console.error('MB51 keşif fiili (Getir)',e);
+    state.diagnostics.push({level:'warn',text:'Daha önce verilen (MB51) henüz yüklenemedi: '+e.message,source:'MB51'});
+  }
+  if(state.ui.reservationNo!==renderNo)return;
   $('#reservationWorkspace').hidden=false;$('#noReservationPlaceholder').hidden=true;$('#runCheckBtn').disabled=false;
   updateWorkspaceLabels(ctx);
   const sum=$('#reservationSummary');if(sum){sum.className='reservation-summary found';sum.textContent=`${no} rezervasyonu bulundu · ${ctx.rows.length} SAP satırı · ${ctx.materials.length} farklı malzeme`}
@@ -1988,7 +2019,16 @@ async function renderManualWorkspace(){
   const targetKeyAtStart=state.ui.manualTargetKey;
   try{if(state.ui.manualReady&&targetKeyAtStart){const target=splitDepotKey(targetKeyAtStart);await ensureKesifContext(target.dy,(state.ui.manualRows||[]).map(r=>r.materialCode).filter(code=>!isDiscoveryExempt(code)))}}catch(e){console.error('Manuel keşif bağlamı',e);toast('Keşif verisi hazırlanamadı: '+e.message)}
   if(targetKeyAtStart!==state.ui.manualTargetKey)return;
-  const ctx=computeManualContext();if(!ctx){hideWorkspaceForMode();return}
+  let ctx=computeManualContext();if(!ctx){hideWorkspaceForMode();return}
+  try{
+    await ensureMb51DiscoveryProjection(ctx,{soft:true});
+    if(targetKeyAtStart!==state.ui.manualTargetKey)return;
+    ctx=computeManualContext()||ctx;
+  }catch(e){
+    console.error('MB51 keşif fiili (manuel)',e);
+    state.diagnostics.push({level:'warn',text:'Daha önce verilen (MB51) henüz yüklenemedi: '+e.message,source:'MB51'});
+  }
+  if(targetKeyAtStart!==state.ui.manualTargetKey)return;
   $('#reservationWorkspace').hidden=false;$('#noReservationPlaceholder').hidden=true;$('#runCheckBtn').disabled=false;
   const status=$('#manualPasteStatus');if(status){const repeats=Math.max(0,ctx.rows.length-ctx.materials.length);status.className='manual-paste-status ok';status.textContent=`${ctx.rows.length} liste satırı hazır · ${ctx.materials.length} farklı malzeme${repeats?` · ${repeats} tekrar satırı malzeme toplamına dahil`:''} · Kontrol Et ile değerlendirebilirsiniz.`}
   updateWorkspaceLabels(ctx);
