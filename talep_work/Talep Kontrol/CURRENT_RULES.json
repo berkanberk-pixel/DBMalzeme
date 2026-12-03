@@ -123,6 +123,16 @@
       "Z22"
     ],
     "future_incremental_key": "MalzemeBelgesi",
+    "incremental_row_delta": true,
+    "incremental_business_key": [
+      "material_doc",
+      "doc_year",
+      "doc_item",
+      "movement",
+      "plant",
+      "storage"
+    ],
+    "incremental_retain_removed": true,
     "full_resync_fallback": true
   },
   "mb52": {

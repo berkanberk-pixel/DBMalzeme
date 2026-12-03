@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## F003-MB51-001 — 2026-12-03 — MB51 anahtarlı satır deltası
+
+- Halit / DTK-55: MB51 INDEX rebuild her değişimde `DELETE`+tam reload olmamalı; ZMM098/MB52 gibi satır deltası.
+- Kod: `DELTA_SOURCES` ← `MB51`; `build_engine` rowDelta yolu; `_delete_keyed_rows` / `_insert_mb51_delta`.
+- Geçmiş: `removedKeys` silinmez (tarih filtresi daralması); yalnız `changed` sil+yaz, `added` ekle. Tablo-reload yolunda `_retain_mb51_history` aynı.
+- Fallback: `deltaKeysCapped` (>50k) → `supportsRowDelta=false` → kaynak tablosu reload.
+- Anahtar: `material_doc|doc_year|doc_item|movement|plant|storage` (`BUSINESS_KEYS` / `CURRENT_RULES` MalzemeBelgesi hedefiyle uyumlu bileşik).
+- Test: `test_incremental_row_delta.test_mb51_row_delta_updates_changed_keeps_history`; `test_source_row_diff.test_mb51_supports_row_delta_keys` (9 OK).
+- PR branch: `cursor/mb51-index-incremental-b4cc` (merge yok).
+
 ## SPLASH-DOTS-001 — 2026-12-03 — Native splash loader dots küçült
 
 - Halit / DTK-51: Açılış splash üç cyan nokta daha küçük / daha az belirgin olsun; logo rock (#36 / SPLASH-LOGO-001) kalsın.

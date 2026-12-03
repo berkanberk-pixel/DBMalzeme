@@ -91,6 +91,22 @@ class SourceRowDiffTests(unittest.TestCase):
             self.assertEqual(diff['changed'], 1)
             self.assertEqual(diff['unchanged'], 1)
 
+    def test_mb51_supports_row_delta_keys(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = Path(td) / 'old.csv'
+            new = Path(td) / 'new.csv'
+            hdr = 'Malzeme belgesi;Malzeme belgesi yılı;Malzeme belgesi kalemi;İşlem türü;Üretim yeri;Depo yeri;Malzeme;Miktar'
+            self._write(old, hdr + '\nA;2024;1;311;1000;D1;M1;5\nB;2024;1;311;1000;D1;M2;2\n')
+            self._write(new, hdr + '\nA;2024;1;311;1000;D1;M1;7\nB;2024;1;311;1000;D1;M2;2\n')
+            old_info = {'files': [{'path': str(old), 'delimiter': ';', 'encoding': 'utf-8-sig', 'headerRow': 0}]}
+            new_info = {'files': [{'path': str(new), 'delimiter': ';', 'encoding': 'utf-8-sig', 'headerRow': 0}]}
+            diff = srd.diff_source_infos(old_info, new_info, 'MB51')
+            self.assertTrue(diff['supportsRowDelta'], diff)
+            self.assertIn('MB51', srd.DELTA_SOURCES)
+            self.assertEqual(diff['changed'], 1)
+            self.assertEqual(diff['unchanged'], 1)
+            self.assertIn('changedKeys', diff)
+
 
 class SourceAccessStateTests(unittest.TestCase):
     def test_active_copy_keeps_app_writable_when_candidate_missing(self):
