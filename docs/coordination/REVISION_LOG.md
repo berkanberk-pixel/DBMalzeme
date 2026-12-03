@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## UX-SESSION-001 — 2026-12-03 — Header «Sorumlu iller» açılışta
+
+- Halit / DTK-46 / İlk-18: Açılışta kullanıcı chip «Sorumlu iller: —» kalıyor; chip tıklanınca (Veri Merkezi → Kullanıcı) doluyor.
+- Kök: `loadUserContext` yalnız chip/DC users/retry yollarında; `boot()` çağırmıyordu. `renderSessionUser` → `#sessionUserScope`.
+- Düzeltme: `boot()` içinde `signalUiShellReady()` sonrası `loadUserContext(true)` (kaynak yüküyle paralel; chip tıklaması gerekmez).
+- Test: `tests.test_boot_handoff.test_boot_hydrates_session_user_scope_without_chip_click`.
+- PR branch: `cursor/kullanici-sorumlu-iller-startup-c0d1`.
+
 ## UI-GIVEN-001 — 2026-12-03 — Daha önce verilen kontrol ekranında (Getir)
 
 - Halit / DTK-45: «Daha Önce Verilen» Getir / kontrol workspace açılışında 0 kalıyordu; MB51 yalnız Kontrol Et → capacity sonrası doluyordu.

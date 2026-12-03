@@ -5212,6 +5212,9 @@ window.addEventListener('pageshow',()=>{closeSignalSent=false;sendHeartbeat()});
   // Native splash handoff NOW — do not wait for source sync (navigationReady gate).
   await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
   signalUiShellReady();
+  // İlk-18 / Halit: header «Sorumlu iller» must hydrate on open — not only when the user chip is clicked
+  // (click → Veri Merkezi → users tab → loadUserContext). Fire beside source load; do not block boot.
+  loadUserContext(true).catch(()=>{});
   try{
     // [1] Progressive: light /api/files (ACTIVE-only server path), timeout+fallback, bg sync.
     await loadSources({initial:true,silent:false,forceScan:false});
