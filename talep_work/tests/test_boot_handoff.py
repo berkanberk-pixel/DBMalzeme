@@ -63,6 +63,20 @@ class BootHandoffTests(unittest.TestCase):
         self.assertNotIn('!$script:bootPageReady', open_fn)
         self.assertIn('NavigationCompleted', ps1)
 
+    def test_native_splash_logo_rock_motion(self):
+        """Halit: logo/banner sağa-sola rock (not the three cyan dots)."""
+        ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
+        self.assertIn('function Update-SplashBrandRock', ps1)
+        self.assertIn('RotateTransform', ps1)
+        self.assertIn('brandMaster', ps1)
+        # Code drives rock from static banner; GIF is fallback/packaged asset only.
+        brand = ROOT / 'assets' / 'brand'
+        self.assertTrue((brand / 'talep-kontrol-banner.png').is_file())
+        self.assertTrue((brand / 'talep-kontrol-acilis.gif').is_file())
+        # Prefer banner path over forcing GIF into PictureBox ImageAnimator.
+        self.assertIn("$brandFile=$LogoFile", ps1)
+        self.assertIn('Update-SplashBrandRock', ps1[ps1.index('$timer.Add_Tick'):])
+
     def test_api_files_supports_light(self):
         py = (ROOT / 'server.py').read_text(encoding='utf-8')
         files_block = py[py.index("if route == '/api/files'"):py.index("if route == '/api/file'")]

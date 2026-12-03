@@ -113,6 +113,9 @@ $script:closed = $false
 $script:tickCount = 0
 $script:loaderFrame = 0
 $script:brandStream = $null
+$script:brandMaster = $null
+$script:brandRockBitmap = $null
+$script:brandLayout = @{ Left = 0; Top = 0; Width = 320; Height = 150 }
 $script:detailCycle = 0
 $script:statusCount = 0
 $script:navigationReady = $false
@@ -437,15 +440,77 @@ try {
     $window.Add_Shown({Sync-DesktopContentBounds})
     Sync-DesktopContentBounds
 
+    # Logo/banner panel: Halit «sağa sola dönen» rock — code-driven (not the cyan dots).
+    # Static banner is the brand source; GIF asset remains packaged but is not the driver.
     $brand=New-Object System.Windows.Forms.PictureBox
-    $brand.SizeMode='Zoom';$brand.Width=320;$brand.Height=150
+    $brand.SizeMode='Normal';$brand.Width=320;$brand.Height=156
     $brand.BackColor=[System.Drawing.Color]::Transparent
     $animatedLogo=Join-Path $Root 'assets\brand\talep-kontrol-acilis.gif'
-    if(Test-Path -LiteralPath $animatedLogo -PathType Leaf){$LogoFile=$animatedLogo}
-    if(Test-Path -LiteralPath $LogoFile){
-        $b=[IO.File]::ReadAllBytes($LogoFile)
+    $brandFile=$LogoFile
+    if(-not (Test-Path -LiteralPath $brandFile -PathType Leaf) -and (Test-Path -LiteralPath $animatedLogo -PathType Leaf)){
+        $brandFile=$animatedLogo
+    }
+    if(Test-Path -LiteralPath $brandFile){
+        $b=[IO.File]::ReadAllBytes($brandFile)
         $script:brandStream=New-Object IO.MemoryStream(,$b)
-        $brand.Image=[Drawing.Image]::FromStream($script:brandStream)
+        $loaded=[Drawing.Image]::FromStream($script:brandStream)
+        # Freeze first frame if a multi-frame GIF was the only available source.
+        $script:brandMaster=New-Object Drawing.Bitmap $loaded.Width,$loaded.Height,[Drawing.Imaging.PixelFormat]::Format32bppArgb
+        $gMaster=[Drawing.Graphics]::FromImage($script:brandMaster)
+        try {
+            $gMaster.Clear([Drawing.Color]::Transparent)
+            $gMaster.DrawImage($loaded,0,0,$loaded.Width,$loaded.Height)
+        } finally { $gMaster.Dispose() }
+        try { $loaded.Dispose() } catch {}
+    }
+    function Update-SplashBrandRock {
+        # Fluid left/right rock of the logo panel (rotate + soft sway). Keep brand; don't overdo.
+        if($script:ready -or $script:uiSwapDone){return}
+        if(-not $script:brandMaster){return}
+        $w=[Math]::Max(1,[int]$script:brandLayout.Width)
+        $h=[Math]::Max(1,[int]$script:brandLayout.Height)
+        if(-not $script:brandRockBitmap -or $script:brandRockBitmap.Width -ne $w -or $script:brandRockBitmap.Height -ne $h){
+            if($script:brandRockBitmap){
+                if($brand.Image -and [object]::ReferenceEquals($brand.Image,$script:brandRockBitmap)){
+                    $brand.Image=$null
+                }
+                try { $script:brandRockBitmap.Dispose() } catch {}
+            }
+            $script:brandRockBitmap=New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb
+            $brand.Image=$script:brandRockBitmap
+        }
+        $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
+        if($elapsed -lt 0){$elapsed=0}
+        # ~2.9s cycle reads clearly on splash without feeling frantic.
+        $period=2.9
+        $phase=($elapsed/$period)*(2.0*[Math]::PI)
+        # Fundamental + soft 3rd harmonic → fluid turnaround, less mechanical.
+        $wave=[Math]::Sin($phase)+0.1*[Math]::Sin(3.0*$phase)
+        $angle=5.5*$wave
+        $sway=[int][Math]::Round(10.0*$wave)
+        $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
+        try {
+            $g.Clear([Drawing.Color]::Transparent)
+            $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $g.TranslateTransform(($w/2.0),($h/2.0))
+            $g.RotateTransform([single]$angle)
+            # Margin so ±5.5° corners stay inside the panel.
+            $pad=0.90
+            $src=$script:brandMaster
+            $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
+            $dw=$src.Width*$scale
+            $dh=$src.Height*$scale
+            $g.DrawImage($src,[single](-$dw/2.0),[single](-$dh/2.0),[single]$dw,[single]$dh)
+        } finally { $g.Dispose() }
+        $brand.Left=[int]$script:brandLayout.Left+$sway
+        $brand.Top=[int]$script:brandLayout.Top
+        $brand.Invalidate()
+    }
+    if($script:brandMaster){
+        $script:brandLayout=@{ Left=0; Top=0; Width=$brand.Width; Height=$brand.Height }
+        Update-SplashBrandRock
     }
     $splash.Controls.Add($brand)
     $splashClose=New-Object System.Windows.Forms.Button
@@ -505,21 +570,21 @@ try {
     $window.Add_Resize({
         $w=$splash.ClientSize.Width;$h=$splash.ClientSize.Height
         if($w -le 0 -or $h -le 0){return}
-        $brand.Width=[Math]::Min(320,[Math]::Max(250,$w-60))
-        $brand.Height=150
-        $brand.Left=[int](($w-$brand.Width)/2)
-        $brand.Top=[Math]::Max(16,[int](($h-380)/2)+20)
-        $imageWidth=$brand.Width
-        if($brand.Image){$imageWidth=[Math]::Min($brand.Width,[int]($brand.Height*$brand.Image.Width/$brand.Image.Height))}
-        $splashClose.Left=[int](($brand.Width+$imageWidth)/2)-$splashClose.Width
-        $imageHeight=$brand.Height
-        if($brand.Image){$imageHeight=[Math]::Min($brand.Height,[int]($brand.Width*$brand.Image.Height/$brand.Image.Width))}
-        $splashClose.Top=[int](($brand.Height-$imageHeight)/2)
-        if ($LogoFile -eq $animatedLogo) {
-            $splashClose.Left-=8
-            $splashClose.Top+=8
+        $brand.Width=[Math]::Min(340,[Math]::Max(260,$w-56))
+        $brand.Height=156
+        $script:brandLayout=@{
+            Left=[int](($w-$brand.Width)/2)
+            Top=[Math]::Max(16,[int](($h-390)/2)+18)
+            Width=$brand.Width
+            Height=$brand.Height
         }
+        $brand.Left=[int]$script:brandLayout.Left
+        $brand.Top=[int]$script:brandLayout.Top
+        # Close control sits on the upper-right of the logo panel (axis-aligned).
+        $splashClose.Left=[Math]::Max(0,$brand.Width-$splashClose.Width-4)
+        $splashClose.Top=4
         $splashClose.BringToFront()
+        if(-not $script:ready){ Update-SplashBrandRock }
         $loading.Width=[Math]::Min(475,$w-36)
         $loading.Left=[int](($w-$loading.Width)/2)
         $loading.Top=$brand.Bottom+2
@@ -681,6 +746,8 @@ try {
     $timer.Add_Tick({
         if($script:ready){return}
         $script:tickCount++
+        # Logo/banner rock (Halit clarification: not the three dots).
+        Update-SplashBrandRock
         # Time-based phase (2.6s cycle): smoother than tick-count sine steps.
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
@@ -963,8 +1030,10 @@ Start-Process -FilePath (Join-Path `$PSHOME 'powershell.exe') -ArgumentList @('-
             $script:updateCheck.Process.Dispose()
         }
         try{if($script:web){$script:web.Dispose()}}catch{}
-        try{if($brand.Image){$brand.Image.Dispose()}}catch{}
-        try{if($script:brandStream){$script:brandStream.Dispose()}}catch{}
+        try{if($brand.Image){$brand.Image=$null}}catch{}
+        try{if($script:brandRockBitmap){$script:brandRockBitmap.Dispose();$script:brandRockBitmap=$null}}catch{}
+        try{if($script:brandMaster){$script:brandMaster.Dispose();$script:brandMaster=$null}}catch{}
+        try{if($script:brandStream){$script:brandStream.Dispose();$script:brandStream=$null}}catch{}
         try{if($window.Icon){$window.Icon.Dispose()}}catch{}
         if($script:dotFonts){foreach($f in $script:dotFonts){try{if($f){$f.Dispose()}}catch{}}}
     })
