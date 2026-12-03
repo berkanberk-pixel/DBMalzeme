@@ -114,6 +114,10 @@
         <button class="nav-item tk-help-nav" data-view="help" type="button">
           <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.6 2.1c-1.1.8-1.9 1.3-1.9 2.6"/><path d="M12 17h.01"/></svg></span><span>Yardım ve Kılavuz</span>
         </button>
+        <button class="nav-item tk-help-nav" data-view="techRefs" type="button">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M15 4v4h4"/><path d="M9 12h6M9 16h4"/></svg></span>
+          <span>Teknik Referanslar</span>
+        </button>
       </nav>
       <div class="sidebar-bottom">
         <button class="nav-item nav-item-settings" data-view="settings" type="button">
@@ -1350,6 +1354,50 @@
           <button id="formLibraryImportNav" class="btn btn-ghost" type="button">Veri Merkezi'ne Git</button></div>
       </section>
 
+
+      <section id="techRefsView" class="view template-library-view tk-tech-refs-view" aria-label="Teknik Referanslar">
+        <div class="section-title-row template-library-title">
+          <div>
+            <h2>Teknik Referanslar <button class="tk-help-trigger" type="button" data-help-key="techRefs" aria-label="Teknik referanslar hakkında bilgi">?</button></h2>
+            <p class="muted">Resmi TEDAŞ şartname kataloğu ve UNC üzerindeki Elektrik Dağıtım Teknik El Kitabı. Karar motoru / ACTIVE kaynak değildir.</p>
+            <span class="template-library-label">2 referans</span>
+          </div>
+          <button id="techRefsRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
+        </div>
+        <div class="panel template-library-alert">
+          <strong>Referans amaçlıdır.</strong>
+          <p>El kitabı tabloları ve hesapları yaklaşık saha yardımcılarıdır; yürürlük ve zorunluluk için TEDAŞ sitesindeki şartname notlarını kullanın. Bu içerik Aktif paket ZIP’ine gömülmez ve kaynak taramasına (`10-Referans`) dahil edilmez.</p>
+        </div>
+        <div id="techRefsStatus" class="panel tk-tech-refs-status" aria-live="polite">Durum yükleniyor…</div>
+        <div class="template-library-list">
+          <article class="panel template-library-item">
+            <div class="template-library-file-icon tk-tech-refs-icon-web" aria-hidden="true">WEB</div>
+            <div class="template-library-item-detail">
+              <h3>TEDAŞ Teknik Şartnameler</h3>
+              <p>Resmi katalog · yürürlük / zorunluluk tarihleri sitede</p>
+              <small>İnternet gerekli · Harici tarayıcıda açılır</small>
+            </div>
+            <button id="techRefsOpenSartnameBtn" class="btn btn-primary template-library-download" type="button">Sitede Aç</button>
+          </article>
+          <article class="panel template-library-item">
+            <div class="template-library-file-icon tk-tech-refs-icon-book" aria-hidden="true">ELK</div>
+            <div class="template-library-item-detail">
+              <h3>Elektrik Dağıtım Teknik El Kitabı</h3>
+              <p>Çevrimdışı HTML uygulama · tablolar, hesaplar, görseller</p>
+              <small id="techRefsHandbookHint">UNC: 8-Talep Kontrol\10-Referans\…</small>
+            </div>
+            <div class="tk-tech-refs-actions">
+              <button id="techRefsOpenHandbookBtn" class="btn btn-primary" type="button">Tarayıcıda Aç</button>
+              <button id="techRefsOpenFolderBtn" class="btn btn-ghost" type="button">Klasörü Aç</button>
+            </div>
+          </article>
+        </div>
+        <div class="panel template-library-foot">
+          <strong>Uygulama kılavuzu mu arıyorsunuz?</strong>
+          <p>Talep Kontrol ekran adımları Yardım ve Kılavuz’dadır. Teknik şartname/el kitabı buradadır.</p>
+          <button id="techRefsOpenHelpNav" class="btn btn-ghost" type="button">Yardım Merkezi’ne Git</button>
+        </div>
+      </section>
 
       <section id="helpView" class="view tk-help-view" aria-label="Yardım ve Kullanım Kılavuzu">
         <div class="panel tk-help-hero">

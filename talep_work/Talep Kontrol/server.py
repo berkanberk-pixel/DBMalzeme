@@ -93,6 +93,16 @@ APP_SOURCE_FOLDERS = {
     '5-Tanımlar': 'TANIMLAR',
     '6-ZMM098': 'ZMM098',
 }
+# 8-Talep Kontrol altında kaynak taramasına ASLA eklenmeyen klasörler
+# (0-Database / 9-Uygulama / 9-TestSAP / 10-Referans).
+NON_SOURCE_APP_FOLDERS = frozenset({
+    '0-Database', '9-Uygulama', '9-TestSAP', '10-Referans',
+})
+REFERENCE_FOLDER_NAME = '10-Referans'
+HANDBOOK_FOLDER_NAME = 'Elektrik-Dagitim-Teknik-El-Kitabi'
+TEDAS_SARTNAME_URL = (
+    'https://www.tedas.gov.tr/A/1/sartnameler/RoutePage/63c658e3d27de36b22f9cef6#'
+)
 # 1-Ortak Döküman Alanı üst klasöründeki kurumsal SAP klasörleri
 PARENT_SOURCE_FOLDERS = {
     '2-MB51': 'MB51',
@@ -135,6 +145,9 @@ DATA_PREP_TEMPLATES = {
 DEFAULT_CONFIG = {
     'external_root': DEFAULT_EXTERNAL_ROOT,
     'corporate_document_root': DEFAULT_CORPORATE_DOCUMENT_ROOT,
+    # Opsiyonel override; boşsa external_root\10-Referans\Elektrik-Dagitim-Teknik-El-Kitabi
+    'reference_handbook_root': '',
+    'reference_root': '',
     'recursive': False,
     'scan_max_depth': revision_runtime.DEFAULT_SCAN_MAX_DEPTH,
     'csv_only': False,
@@ -1008,7 +1021,8 @@ def source_snapshot():
     corporate_root=_corporate_document_root(cfg, external_root)
     if cfg.get('strict_external_sources'):
         # 8-Talep Kontrol altı + 1-Ortak Döküman Alanı üst klasör SAP kaynakları.
-        # 0-Database / 9-Uygulama / 9-TestSAP asla kaynak olarak taranmaz.
+        # 0-Database / 9-Uygulama / 9-TestSAP / 10-Referans asla kaynak olarak taranmaz
+        # (yalnız APP_SOURCE_FOLDERS / PARENT_SOURCE_FOLDERS taranır).
         # [10] recursive max derinlik 1 (scan_max_depth).
         app_folders=_normalize_folder_map(cfg.get('source_subfolders'), APP_SOURCE_FOLDERS)
         parent_folders=_normalize_folder_map(cfg.get('parent_source_folders'), PARENT_SOURCE_FOLDERS)
@@ -4836,6 +4850,118 @@ def open_settings_folder(kind: str):
     return {'path':str(path)}
 
 
+def _external_root_path(cfg=None) -> Path:
+    cfg = cfg or load_config()
+    external_raw = str(cfg.get('external_root') or '').strip()
+    if not external_raw and DATA_ROOT_PATH.exists():
+        try:
+            external_raw = DATA_ROOT_PATH.read_text(encoding='utf-8-sig').splitlines()[0].strip()
+        except OSError:
+            external_raw = ''
+    if not external_raw:
+        external_raw = str(cfg.get('external_root') or DEFAULT_EXTERNAL_ROOT)
+    return _resolve_setting_path(external_raw, BUNDLED_ROOT) if external_raw else BUNDLED_ROOT.resolve()
+
+
+def _reference_root_path(cfg=None, external_root: Path | None = None) -> Path:
+    cfg = cfg or load_config()
+    configured = str(cfg.get('reference_root') or '').strip()
+    if configured:
+        return Path(configured)
+    root = external_root if external_root is not None else _external_root_path(cfg)
+    return root / REFERENCE_FOLDER_NAME
+
+
+def _handbook_path(cfg=None, external_root: Path | None = None) -> Path:
+    cfg = cfg or load_config()
+    configured = str(cfg.get('reference_handbook_root') or '').strip()
+    if configured:
+        return Path(configured)
+    return _reference_root_path(cfg, external_root) / HANDBOOK_FOLDER_NAME
+
+
+def _open_local_path_or_url(target: str):
+    text = str(target or '').strip()
+    if not text:
+        raise ValueError('Açılacak yol veya URL boş.')
+    if os.name == 'nt':
+        os.startfile(text)  # type: ignore[attr-defined]
+        return
+    if text.lower().startswith(('http://', 'https://')):
+        if not webbrowser.open(text):
+            raise RuntimeError('Tarayıcı açılamadı.')
+        return
+    opener = shutil.which('xdg-open') or shutil.which('open')
+    if not opener:
+        raise RuntimeError('Bu işletim sisteminde klasör/dosya açma komutu bulunamadı.')
+    subprocess.Popen([opener, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def tech_refs_status():
+    """Yardım → Teknik Referanslar: link + UNC el kitabı durumu (ACTIVE kaynak değil)."""
+    cfg = load_config()
+    external = _external_root_path(cfg)
+    ref_root = _reference_root_path(cfg, external)
+    handbook = _handbook_path(cfg, external)
+    index = handbook / 'index.html'
+    baslat = handbook / 'BASLAT.bat'
+    surum = ref_root / 'SURUM.txt'
+    overlap = bool(set(APP_SOURCE_FOLDERS) & NON_SOURCE_APP_FOLDERS)
+    return {
+        'sartnameUrl': TEDAS_SARTNAME_URL,
+        'referenceRoot': str(ref_root),
+        'handbookPath': str(handbook),
+        'handbookIndex': str(index),
+        'baslatPath': str(baslat),
+        'surumPath': str(surum),
+        'referenceRootExists': ref_root.is_dir(),
+        'handbookAvailable': index.is_file(),
+        'baslatAvailable': baslat.is_file(),
+        'surumAvailable': surum.is_file(),
+        'excludedFromSourceScan': True,
+        'sourceScanSafe': not overlap and REFERENCE_FOLDER_NAME not in APP_SOURCE_FOLDERS,
+        'note': (
+            'El kitabı resmi TEDAŞ şartnamesinin yerine geçmez; değerleri sitedeki '
+            'yürürlük notlarıyla doğrulayın. Klasör Aktif ZIP ve karar motoruna bağlı değildir.'
+        ),
+    }
+
+
+def open_tech_ref(kind: str):
+    """kind: sartname | handbook | handbook-index | reference-root"""
+    kind = str(kind or '').strip().lower().replace('_', '-')
+    status = tech_refs_status()
+    if kind in ('sartname', 'url', 'web'):
+        _open_local_path_or_url(status['sartnameUrl'])
+        return {'opened': 'sartname', 'path': status['sartnameUrl'], **status}
+    if kind in ('reference', 'reference-root', 'folder-root'):
+        path = Path(status['referenceRoot'])
+        if not path.is_dir():
+            raise ValueError('Referans klasörü bulunamadı: ' + str(path))
+        _open_local_path_or_url(str(path))
+        return {'opened': 'reference-root', 'path': str(path), **status}
+    if kind in ('handbook-index', 'index', 'html'):
+        path = Path(status['handbookIndex'])
+        if not path.is_file():
+            raise ValueError(
+                'El kitabı index.html bulunamadı. UNC yolunu kontrol edin: ' + status['handbookPath']
+            )
+        _open_local_path_or_url(str(path))
+        return {'opened': 'handbook-index', 'path': str(path), **status}
+    if kind in ('handbook', 'el-kitabi', 'kitap', 'folder'):
+        path = Path(status['handbookPath'])
+        if path.is_dir():
+            _open_local_path_or_url(str(path))
+            return {'opened': 'handbook', 'path': str(path), **status}
+        raise ValueError(
+            'El kitabı klasörü bulunamadı. Ops: '
+            + status['referenceRoot']
+            + '\\'
+            + HANDBOOK_FOLDER_NAME
+        )
+    raise ValueError('Bilinmeyen referans hedefi: ' + kind)
+
+
 def _csv_cell(value):
     if value is None:return ''
     return str(value).replace('\r',' ').replace('\n',' ').strip()
@@ -6799,6 +6925,13 @@ class Handler(BaseHTTPRequestHandler):
                 payload=self._read_json(max_bytes=64*1024);result=open_settings_folder(str(payload.get('kind') or ''))
                 return self._send_json({'ok':True,**result})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+        if parsed.path=='/api/tech-refs/open':
+            try:
+                payload=self._read_json(max_bytes=16*1024) or {}
+                kind=str(payload.get('kind') or payload.get('target') or '').strip()
+                return self._send_json({'ok':True,**open_tech_ref(kind)})
+            except ValueError as exc:return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path in ('/api/settings','/api/settings-save'):
             try:
                 payload=self._read_json(max_bytes=256*1024);saved=save_settings_payload(payload)
@@ -6839,6 +6972,10 @@ class Handler(BaseHTTPRequestHandler):
         route = parsed.path
         # Any GET/static/API request proves the browser is still active.
         mark_client_alive()
+        if route == '/api/tech-refs':
+            try:
+                return self._send_json({'ok':True,**tech_refs_status()})
+            except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if route == '/api/form-library':
             try:
                 catalog=json.loads((APP_DIR/'templates'/'kurumsal'/'catalog.json').read_text(encoding='utf-8'))

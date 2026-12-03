@@ -219,6 +219,27 @@
       "note": "Negatif keşif kalanları otomatik sıfırlanmaz; inceleme amacıyla gösterilir."
     },
     {
+      "id": "teknik-referanslar",
+      "category": "baslangic",
+      "title": "Teknik şartname ve el kitabı nereye?",
+      "summary": "TEDAŞ şartname sitesi ve Elektrik Dağıtım Teknik El Kitabı Yardım → Teknik Referanslar’dadır.",
+      "tags": [
+        "tedaş",
+        "şartname",
+        "el kitabı",
+        "referans",
+        "yardım"
+      ],
+      "view": "techRefs",
+      "steps": [
+        "Sol menüde Yardım → Teknik Referanslar’ı açın.",
+        "TEDAŞ Teknik Şartnameler için «Sitede Aç» ile resmi kataloğu tarayıcıda açın; yürürlük notlarını okuyun.",
+        "Elektrik Dağıtım Teknik El Kitabı için «Tarayıcıda Aç» veya «Klasörü Aç» kullanın (UNC: 8-Talep Kontrol\\10-Referans).",
+        "Klasör yoksa BT/ops ile UNC yerleşimini ve SURUM.txt dosyasını doğrulayın."
+      ],
+      "note": "Bu referanslar karar motoruna veya ACTIVE kaynak taramasına bağlı değildir; el kitabı resmi şartname yerine geçmez."
+    },
+    {
       "id": "veri-merkezi",
       "category": "veri",
       "title": "Veri Merkezi ve kaynak sağlığı",
@@ -435,6 +456,10 @@
     "help": {
       "title": "İçerik yardımı",
       "text": "Soru işaretine imleç getirin, tıklayın veya klavyeyle odaklanın. Yardım Merkezi’nde ayrıntı vardır."
+    },
+    "techRefs": {
+      "title": "Teknik Referanslar",
+      "text": "TEDAŞ şartname sitesi (internet) ve UNC’deki el kitabı (çevrimdışı). ACTIVE kaynak veya Aktif ZIP değildir; hesaplar yaklaşık referanstır."
     }
   },
   "limits": [

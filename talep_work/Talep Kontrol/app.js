@@ -3965,9 +3965,49 @@ function initNav(){
     if(b.dataset.view==='tesisHistory')loadTesisHistory(true);
     if(b.dataset.view==='finalRecord')loadFinalRecordCandidates(true);
     if(b.dataset.view==='settings')loadSettingsView();if(b.dataset.view==='dashboard')loadDashboardView();if(WORK_VIEW_CODES[b.dataset.view])loadWorkOperations(WORK_VIEW_CODES[b.dataset.view]);if(b.dataset.view==='kesif')loadKesifView();if(b.dataset.view==='guarantee')renderGuaranteeView();if(b.dataset.view==='stocks')renderStocksView();if(b.dataset.view==='movements')renderMovementsView(false);if(b.dataset.view==='data-center')loadDataCenter();
+    if(b.dataset.view==='techRefs')loadTechRefsView();
     if(innerWidth<=760)closeSidebar();
   });
   const pkg=$('#packageCsvBackupBtn');if(pkg)pkg.onclick=async()=>{pkg.disabled=true;try{await fetchApiJson('/api/settings-open-folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'bundled'})},8000);toast('Paket CSV yedeği klasörü açıldı.')}catch(e){toast('Paket CSV yedeği klasörü açılamadı: '+e.message)}finally{pkg.disabled=false}};
+}
+
+async function loadTechRefsView(){
+  const box=$('#techRefsStatus'),hint=$('#techRefsHandbookHint');
+  const openBook=$('#techRefsOpenHandbookBtn'),openFolder=$('#techRefsOpenFolderBtn');
+  if(box){box.className='panel tk-tech-refs-status';box.textContent='Durum yükleniyor…'}
+  try{
+    const d=await fetchApiJson('/api/tech-refs',{},8000);
+    const avail=!!d.handbookAvailable;
+    if(hint)hint.textContent=avail
+      ? `Hazır · ${d.handbookPath||''}`
+      : `UNC bekleniyor · ${d.handbookPath||'8-Talep Kontrol\\\\10-Referans\\\\Elektrik-Dagitim-Teknik-El-Kitabi'}`;
+    if(openBook)openBook.disabled=!avail;
+    if(openFolder)openFolder.disabled=!d.referenceRootExists&&!avail;
+    if(box){
+      box.className='panel tk-tech-refs-status '+(avail?'ok':(d.referenceRootExists?'warn':'bad'));
+      const scan=d.excludedFromSourceScan&&d.sourceScanSafe!==false?'Kaynak taraması dışı (10-Referans). ':'';
+      box.innerHTML=`<div><strong>${avail?'El kitabı erişilebilir':'El kitabı henüz UNC’de yok'}</strong></div>`
+        +`<div>${esc(d.note||'')}</div>`
+        +`<div>${esc(scan)}Şartname: harici link.</div>`
+        +`<div><code>${esc(d.referenceRoot||'')}</code></div>`;
+    }
+  }catch(e){
+    if(openBook)openBook.disabled=true;
+    if(openFolder)openFolder.disabled=true;
+    if(box){box.className='panel tk-tech-refs-status bad';box.textContent='Referans durumu alınamadı: '+e.message}
+  }
+}
+
+async function openTechRef(kind,btn){
+  if(btn)btn.disabled=true;
+  try{
+    const d=await fetchApiJson('/api/tech-refs/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind})},30000);
+    const labels={sartname:'TEDAŞ şartname sitesi',handbook:'El kitabı klasörü','handbook-index':'El kitabı (tarayıcı)','reference-root':'Referans klasörü'};
+    toast((labels[d.opened]||'Referans')+' açıldı.','success');
+    await loadTechRefsView();
+    return d;
+  }catch(e){toast('Açılamadı: '+e.message,'error',7000);throw e}
+  finally{if(btn)btn.disabled=false}
 }
 
 function knownMoneySum(values){if(!values.length||values.some(v=>v==null||v===''||!Number.isFinite(Number(v))))return null;return values.reduce((a,v)=>a+Number(v),0)}
@@ -5166,6 +5206,15 @@ function initEvents(){
     toast('Orijinal kurumsal Excel dosyası indiriliyor; mevcut örnek alanları kontrol edin.');
   };
   if($('#formLibraryImportNav'))$('#formLibraryImportNav').onclick=()=>{const nav=document.querySelector('.nav-item[data-view="data-center"]');if(nav)nav.click();const tab=document.querySelector('.dc-tab[data-dc-tab="dataPrep"]');if(tab)tab.click()};
+  if($('#techRefsRefreshBtn'))$('#techRefsRefreshBtn').onclick=()=>loadTechRefsView();
+  if($('#techRefsOpenSartnameBtn'))$('#techRefsOpenSartnameBtn').onclick=e=>openTechRef('sartname',e.currentTarget).catch(()=>{});
+  if($('#techRefsOpenHandbookBtn'))$('#techRefsOpenHandbookBtn').onclick=e=>openTechRef('handbook-index',e.currentTarget).catch(()=>{});
+  if($('#techRefsOpenFolderBtn'))$('#techRefsOpenFolderBtn').onclick=async e=>{
+    const btn=e.currentTarget;
+    try{await openTechRef('handbook',btn)}
+    catch(_){try{await openTechRef('reference-root',btn)}catch(__){/* toast already shown */}}
+  };
+  if($('#techRefsOpenHelpNav'))$('#techRefsOpenHelpNav').onclick=()=>{const nav=document.querySelector('.nav-item[data-view="help"]');if(nav)nav.click()};
   if($('#tkFormPreviewBtn'))$('#tkFormPreviewBtn').onclick=tkPreviewFormExcel;
   if($('#tkFormStageBtn'))$('#tkFormStageBtn').onclick=tkStageFormExcel;
   if($('#tkFormExcelFile'))$('#tkFormExcelFile').onchange=()=>{tkFormLastValidated=null;if($('#tkFormStageBtn'))$('#tkFormStageBtn').disabled=true};

@@ -24,7 +24,7 @@
     group('Stok ve Teminat',['stocks','movements','guarantee'],false);
     direct('kesif');direct('data-center');direct('formLibrary');
     group('Raporlar / Geçmiş',['tesisHistory'],false);
-    direct('help');
+    direct('help');direct('techRefs');
     const active=$('.sidebar-nav .nav-item.active');if(active){const parent=active.closest('details');if(parent)parent.open=true}
     // Uygulama başka ekrandan ilgili menü öğesini programatik açtığında grubu aç.
     nav.addEventListener('click',event=>{const btn=event.target.closest('.nav-item');if(btn){const parent=btn.closest('details');if(parent)parent.open=true}});

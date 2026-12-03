@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## REF-TEDAS-001 — 2026-12-03 — Yardım Teknik Referanslar (TEDAŞ + el kitabı)
+
+- Halit / DTK-48: «TEDAŞ el kitabı merge et» — onaylı dilim: Yardım → Teknik Referanslar.
+- UI: `techRefsView` (şartname harici link + UNC el kitabı aç); menü FIX28Q/UX28J; `help-content.json` konu + tip.
+- Sunucu: `GET /api/tech-refs`, `POST /api/tech-refs/open`; varsayılan UNC `8-Talep Kontrol\10-Referans\Elektrik-Dagitim-Teknik-El-Kitabi`.
+- Tarama: `10-referans` `revision_runtime` blocked; `NON_SOURCE_APP_FOLDERS`; Aktif ZIP / karar motoruna bağlanmaz.
+- Ops şablon: `templates/referans/SURUM.example.txt`. Test: `tests.test_tech_refs`.
+- PR branch: `cursor/tedas-teknik-referanslar-c072`.
+
 ## SPLASH-ANIM-001 — 2026-12-03 — Native splash loader motion
 
 - Halit / DTK-47: Açılış splash’ındaki üç küçük cyan nokta daha akıcı ve belirgin olsun («Talep Kontrol hazırlanıyor» altı).

@@ -1,0 +1,10 @@
+Elektrik Dağıtım Teknik El Kitabı — UNC referans notu
+====================================================
+Hedef: ...\8-Talep Kontrol\10-Referans\Elektrik-Dagitim-Teknik-El-Kitabi\
+Bu klasör ACTIVE / kaynak taramasına dahil değildir; Aktif ZIP içine gömülmez.
+
+Kaynak arşiv: Elektrik Dağıtım Teknik El Kitabı.7z.001 + .002
+Ayıklama tarihi: (YYYY-MM-DD)
+SHA256 (isteğe bağlı):
+Not: Resmi TEDAŞ şartnamesinin yerine geçmez. Yürürlük için
+https://www.tedas.gov.tr/A/1/sartnameler/RoutePage/63c658e3d27de36b22f9cef6#
