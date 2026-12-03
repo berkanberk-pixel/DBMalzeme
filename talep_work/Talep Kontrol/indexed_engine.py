@@ -852,7 +852,7 @@ def _delta_key_core(key: str) -> str:
 
 
 def _delete_keyed_rows(c: sqlite3.Connection, source: str, keys: Iterable[str]) -> int:
-    """F-003: kaldırılan/değişen anahtarları tablodan sil (ZMM098/MB52)."""
+    """F-003: kaldırılan/değişen anahtarları tablodan sil (ZMM098/MB52/MB51)."""
     source = str(source or '').upper()
     deleted = 0
     seen = set()
@@ -870,6 +870,15 @@ def _delete_keyed_rows(c: sqlite3.Connection, source: str, keys: Iterable[str]) 
                 'DELETE FROM mb52 WHERE IFNULL(plant,\'\')=? AND IFNULL(dy,\'\')=? '
                 'AND IFNULL(material_code,\'\')=? AND IFNULL(valuation_type,\'\')=?',
                 (parts[0], parts[1], parts[2], parts[3]),
+            )
+            deleted += int(c.execute('SELECT changes()').fetchone()[0] or 0)
+        elif source == 'MB51' and len(parts) >= 6:
+            # BUSINESS_KEYS: material_doc|doc_year|doc_item|movement|plant|storage
+            c.execute(
+                'DELETE FROM mb51 WHERE IFNULL(doc,\'\')=? AND IFNULL(doc_year,\'\')=? '
+                'AND IFNULL(doc_item,\'\')=? AND IFNULL(movement,\'\')=? '
+                'AND IFNULL(plant,\'\')=? AND IFNULL(dy,\'\')=?',
+                (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]),
             )
             deleted += int(c.execute('SELECT changes()').fetchone()[0] or 0)
     return deleted
@@ -892,7 +901,7 @@ def _insert_source_delta(c: sqlite3.Connection, source: str, info: Dict[str, Any
     if not touch_keys or not info:
         return 0
     # Geçici: hedef satırları dosyadan süzüp mevcut insert yardımcılarına vermek yerine
-    # dosya başına filtreli mini insert (ZMM098/MB52).
+    # dosya başına filtreli mini insert (ZMM098/MB52/MB51).
     count = 0
     for f in info.get('files') or []:
         _begin_file_progress(source, f, phase='okuma')
@@ -900,6 +909,8 @@ def _insert_source_delta(c: sqlite3.Connection, source: str, info: Dict[str, Any
             count += _insert_z98_delta(c, f, touch_keys)
         elif source == 'MB52':
             count += _insert_mb52_delta(c, f, touch_keys)
+        elif source == 'MB51':
+            count += _insert_mb51_delta(c, f, touch_keys)
     return count
 
 
@@ -965,6 +976,84 @@ def _insert_mb52_delta(c, f, touch_keys: set) -> int:
             buf = []
     if buf:
         c.executemany('INSERT INTO mb52(plant,dy,dy_desc,material_group,material_group_desc,material_code,material_desc,uom,qty,total_value,unrestricted_value,valuation_type,depot_type,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', buf)
+    return count
+
+
+def _insert_mb51_delta(c, f, touch_keys: set) -> int:
+    """MB51 satır delta: yalnız added/changed iş anahtarı satırlarını ekle."""
+    hdr = None
+    ix = {}
+    buf = []
+    count = 0
+    field_groups = [
+        'material_doc', 'doc_date', 'posting_date', 'movement', 'material', 'material_desc',
+        'material_group', 'material_group_desc', 'qty', 'uom', 'plant', 'storage', 'reservation',
+        'amount_upb', 'pyp', 'target_storage', 'target_plant', 'doc_year', 'doc_item',
+        'source_plant', 'source_dy',
+    ]
+    for kind, row, rowno in _iter_rows(f):
+        if kind == '__HEADER__':
+            hdr = row
+            ix = {g: idx(hdr, g) for g in field_groups}
+            continue
+        doc = str(cell(row, ix['material_doc'])).strip()
+        movement = str(cell(row, ix['movement'])).strip()
+        material = str(cell(row, ix['material'])).strip()
+        plant = str(cell(row, ix['plant'])).strip()
+        dy = str(cell(row, ix['storage'])).strip()
+        doc_year = str(cell(row, ix['doc_year'])).strip()
+        doc_item = str(cell(row, ix['doc_item'])).strip()
+        if not (doc or material):
+            continue
+        if not _row_matches_delta_keys('MB51', [doc, doc_year, doc_item, movement, plant, dy], touch_keys):
+            continue
+        d = (
+            doc,
+            str(cell(row, ix['doc_date'])).strip(),
+            _iso_date_text(cell(row, ix['posting_date']) or cell(row, ix['doc_date'])),
+            movement,
+            material,
+            str(cell(row, ix['material_desc'])).strip(),
+            str(cell(row, ix['material_group'])).strip(),
+            str(cell(row, ix['material_group_desc'])).strip(),
+            number(cell(row, ix['qty'])),
+            str(cell(row, ix['uom'])).strip(),
+            plant,
+            dy,
+            str(cell(row, ix['reservation'])).strip(),
+            number(cell(row, ix['amount_upb'])),
+            str(cell(row, ix['pyp'])).strip(),
+            str(cell(row, ix['target_storage'])).strip(),
+            str(cell(row, ix['target_plant'])).strip(),
+            doc_year,
+            doc_item,
+            str(cell(row, ix['source_plant'])).strip(),
+            str(cell(row, ix['source_dy'])).strip(),
+        )
+        route_layout = (
+            'STOCK_LEDGER'
+            if ix['target_storage'] < 0 and ix['target_plant'] < 0 and ix['source_plant'] < 0 and ix['source_dy'] < 0
+            else 'EXPLICIT_ROUTE'
+        )
+        d = d + (route_layout, 'MASTER_BASE_REQUIRED' if ix['uom'] < 0 else 'EXPLICIT_UNIT')
+        search = norm(' '.join(map(str, [d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[10], d[11], d[12], d[14], d[15], d[16]])))
+        buf.append(d + (search,))
+        count += 1
+        if len(buf) >= 5000:
+            c.executemany(
+                'INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,material_group,material_group_desc,'
+                'qty,uom,plant,dy,reservation,amount_upb,pyp,target_dy,target_plant,doc_year,doc_item,source_plant,source_dy,'
+                'route_layout,uom_layout,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                buf,
+            )
+            buf = []
+    if buf:
+        c.executemany(
+            'INSERT INTO mb51(doc,date,posting_date,movement,material_code,material_desc,material_group,material_group_desc,'
+            'qty,uom,plant,dy,reservation,amount_upb,pyp,target_dy,target_plant,doc_year,doc_item,source_plant,source_dy,'
+            'route_layout,uom_layout,search_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            buf,
+        )
     return count
 
 
@@ -1120,8 +1209,9 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
     """Yeni motoru staging alanda kurar; ACTIVE pointer yalnız tam doğrulama sonrası değişir.
 
     changed_sources verilirse önceki ACTIVE indeksten kopyalanır ve yalnız değişen
-    kaynak tabloları yenilenir. MB51'de yeni özetten düşen satırlar tarih filtresi
-    daralması olabileceği için önceki indeksten korunur.
+    kaynak tabloları yenilenir. supportsRowDelta olan ZMM098/MB52/MB51 için anahtarlı
+    satır deltası uygulanır. MB51'de yeni özetten düşen satırlar (removedKeys) silinmez;
+    tablo-reload yolunda `_retain_mb51_history` ile önceki indeksten korunur.
     """
     app_dir=Path(app_dir);cache=storage_root(app_dir);cache.mkdir(parents=True,exist_ok=True)
     sig=current_signature(sources);rules=_ruleset_info(app_dir);stamp=time.strftime('%Y%m%dT%H%M%S');build_id=f"IDX-{stamp}-{sig['digest'][:10]}-{uuid4().hex[:12]}"
@@ -1139,12 +1229,12 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
         previous_db=Path()
     all_sources={'ZMM048','MB51','MB52','ZMM098','TANIMLAR','KESIFLER'}
     use_incremental=bool(changed) and previous_db.is_file() and changed < all_sources and changed.issubset(all_sources)
-    # F-003: ZMM098/MB52 için anahtarlı satır delta (supportsRowDelta); diğerleri tablo reload.
+    # F-003: ZMM098/MB52/MB51 anahtarlı satır delta (supportsRowDelta); diğerleri tablo reload.
     row_delta_sources=set()
     if use_incremental and row_diffs:
         for src in changed:
             diff=(row_diffs or {}).get(src) or {}
-            if diff.get('supportsRowDelta') and src in ('ZMM098','MB52') and 'addedKeys' in diff:
+            if diff.get('supportsRowDelta') and src in ('ZMM098','MB52','MB51') and 'addedKeys' in diff:
                 row_delta_sources.add(src)
     if use_incremental:
         stats['incremental']=True
@@ -1161,11 +1251,25 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
             for source in changed:
                 if source in row_delta_sources:
                     diff=(row_diffs or {}).get(source) or {}
-                    touch=set(diff.get('removedKeys') or []) | set(diff.get('changedKeys') or []) | set(diff.get('addedKeys') or [])
-                    set_build_progress(phase='index', source=source, file='', path='', row=0, total=len(touch), detail=f'{source} satır delta', active=True)
-                    deleted=_delete_keyed_rows(c, source, set(diff.get('removedKeys') or []) | set(diff.get('changedKeys') or []))
+                    added_keys=set(diff.get('addedKeys') or [])
+                    changed_keys=set(diff.get('changedKeys') or [])
+                    removed_keys=set(diff.get('removedKeys') or [])
+                    # MB51 geçmiş: yeni özetten düşen satırlar silinmez (tarih filtresi daralması).
+                    # ZMM098/MB52 snapshot: removed da silinir.
+                    delete_keys=set(changed_keys)
+                    if source != 'MB51':
+                        delete_keys |= removed_keys
+                    touch=added_keys | changed_keys
+                    set_build_progress(phase='index', source=source, file='', path='', row=0, total=len(touch | removed_keys), detail=f'{source} satır delta', active=True)
+                    deleted=_delete_keyed_rows(c, source, delete_keys)
                     n=_insert_source_delta(c, source, (sources or {}).get(source) or {}, touch)
-                    stats['sources'][f'_delta_{source}']={'source':source,'role':'ROW_DELTA','rows_indexed':n,'rows_deleted':deleted,'deltaKeys':len(touch)}
+                    delta_stat={'source':source,'role':'ROW_DELTA','rows_indexed':n,'rows_deleted':deleted,'deltaKeys':len(touch | removed_keys)}
+                    if source == 'MB51' and removed_keys:
+                        retained=len({_delta_key_core(k) for k in removed_keys if _delta_key_core(k)})
+                        stats['retainedMb51']=retained
+                        delta_stat['retained_rows']=retained
+                        stats['sources'].setdefault('_mb51_history',{})['retained_rows']=retained
+                    stats['sources'][f'_delta_{source}']=delta_stat
                 else:
                     _clear_source_tables(c, source)
         else:

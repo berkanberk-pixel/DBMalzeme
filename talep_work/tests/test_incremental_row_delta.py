@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F-002 retarget + F-003 keyed row delta (ZMM098)."""
+"""F-002 retarget + F-003 keyed row delta (ZMM098/MB51)."""
 from __future__ import annotations
 
 import csv
@@ -22,6 +22,24 @@ def _write_z98(path: Path, rows):
         w.writerow(['Üretim yeri', 'Depo yeri', 'Güvence Teminat Tutarı'])
         for row in rows:
             w.writerow(row)
+
+
+def _write_mb51(path: Path, rows):
+    with path.open('w', encoding='utf-8-sig', newline='') as fh:
+        w = csv.writer(fh, delimiter=';')
+        w.writerow([
+            'Malzeme belgesi', 'Malzeme belgesi yılı', 'Malzeme belgesi kalemi',
+            'İşlem türü', 'Üretim yeri', 'Depo yeri', 'Malzeme', 'Miktar', 'Belge tarihi',
+        ])
+        for row in rows:
+            w.writerow(row)
+
+
+def _write_mb52_stub(path: Path):
+    with path.open('w', encoding='utf-8-sig', newline='') as fh:
+        w = csv.writer(fh, delimiter=';')
+        w.writerow(['Üretim yeri', 'Depo yeri', 'Malzeme', 'Parti', 'Tahditsiz klnb.'])
+        w.writerow(['1000', 'D1', 'M1', '', '1'])
 
 
 class IncrementalRowDeltaTests(unittest.TestCase):
@@ -57,10 +75,7 @@ class IncrementalRowDeltaTests(unittest.TestCase):
 
             # MB52 placeholder file so changed < all_sources (incremental gate).
             mb52_stub = data / 'mb52_stub.csv'
-            with mb52_stub.open('w', encoding='utf-8-sig', newline='') as fh:
-                w = csv.writer(fh, delimiter=';')
-                w.writerow(['Üretim yeri', 'Depo yeri', 'Malzeme', 'Parti', 'Tahditsiz klnb.'])
-                w.writerow(['1000', 'D1', 'M1', '', '1'])
+            _write_mb52_stub(mb52_stub)
 
             os.environ['TALEP_INDEX_ROOT'] = str(Path(td) / 'index')
             try:
@@ -103,6 +118,83 @@ class IncrementalRowDeltaTests(unittest.TestCase):
                     rows = { (r[0], r[1]): r[2] for r in c.execute('SELECT uy,dy,main FROM zmm098') }
                 self.assertEqual(rows[('1000', 'D1')], 120.0)
                 self.assertEqual(rows[('1000', 'D2')], 50.0)
+            finally:
+                os.environ.pop('TALEP_INDEX_ROOT', None)
+
+    def test_mb51_row_delta_updates_changed_keeps_history(self):
+        """MB51: değişen satır delta; özetten düşen belge geçmişte kalır."""
+        with tempfile.TemporaryDirectory() as td:
+            app = Path(td) / 'app'
+            app.mkdir()
+            (app / 'CURRENT_RULES.json').write_text('{"version":"test"}', encoding='utf-8')
+            data = Path(td) / 'data'
+            data.mkdir()
+            first = data / 'mb51_a.csv'
+            second = data / 'mb51_b.csv'
+            # A qty 5, B qty 2 — second dump: A→7, B düşer (tarih filtresi), C eklenir
+            _write_mb51(first, [
+                ['A', '2024', '1', '311', '1000', 'D1', 'M1', '5', '01.01.2024'],
+                ['B', '2024', '1', '311', '1000', 'D1', 'M2', '2', '02.01.2024'],
+            ])
+            _write_mb51(second, [
+                ['A', '2024', '1', '311', '1000', 'D1', 'M1', '7', '01.01.2024'],
+                ['C', '2024', '1', '311', '1000', 'D1', 'M3', '3', '03.01.2024'],
+            ])
+            mb52_stub = data / 'mb52_stub.csv'
+            _write_mb52_stub(mb52_stub)
+
+            def mb51_info(path: Path):
+                return {
+                    'files': [{
+                        'path': str(path), 'name': path.name, 'role': '',
+                        'delimiter': ';', 'encoding': 'utf-8-sig', 'headerRow': 0,
+                    }],
+                    'size': path.stat().st_size, 'lastModified': path.stat().st_mtime, 'origin': 'test',
+                }
+
+            mb52_info = {
+                'files': [{
+                    'path': str(mb52_stub), 'name': mb52_stub.name, 'role': '',
+                    'delimiter': ';', 'encoding': 'utf-8-sig', 'headerRow': 0,
+                }],
+                'size': mb52_stub.stat().st_size, 'lastModified': 1, 'origin': 'test',
+            }
+
+            os.environ['TALEP_INDEX_ROOT'] = str(Path(td) / 'index')
+            try:
+                sources1 = {'MB51': mb51_info(first), 'MB52': mb52_info}
+                first_build = ie.build_engine(app, sources1, build_parquet=False)
+                self.assertTrue(first_build.get('build_id'))
+
+                sources2 = {'MB51': mb51_info(second), 'MB52': mb52_info}
+                diff = srd.diff_source_infos(sources1['MB51'], sources2['MB51'], 'MB51')
+                self.assertTrue(diff.get('supportsRowDelta'), diff)
+                self.assertEqual(diff.get('changed'), 1, diff)
+                self.assertEqual(diff.get('added'), 1, diff)
+                self.assertEqual(diff.get('removed'), 1, diff)
+
+                second_build = ie.build_engine(
+                    app, sources2, build_parquet=False,
+                    changed_sources={'MB51'},
+                    row_diffs={'MB51': diff},
+                )
+                self.assertTrue(second_build.get('incremental'))
+                self.assertTrue(second_build.get('rowDelta'), second_build)
+                self.assertEqual(int(second_build.get('retainedMb51') or 0), 1, second_build)
+                delta_stat = second_build['sources'].get('_delta_MB51') or {}
+                self.assertEqual(int(delta_stat.get('rows_indexed') or 0), 2, delta_stat)
+                self.assertEqual(int(delta_stat.get('rows_deleted') or 0), 1, delta_stat)
+
+                db = Path(second_build['index_db'])
+                with ie.connect(db) as c:
+                    rows = {
+                        r[0]: (r[1], r[2])
+                        for r in c.execute('SELECT doc, qty, material_code FROM mb51 ORDER BY doc')
+                    }
+                self.assertEqual(rows['A'], (7.0, 'M1'))
+                self.assertEqual(rows['B'], (2.0, 'M2'), 'history retained when dropped from dump')
+                self.assertEqual(rows['C'], (3.0, 'M3'))
+                self.assertEqual(len(rows), 3)
             finally:
                 os.environ.pop('TALEP_INDEX_ROOT', None)
 
