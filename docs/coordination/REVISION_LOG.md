@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## DEPO-BIRIM-003 — 2026-12-03 — Kaynak-hedef depo/birim (5100135843)
+
+- Halit / DTK-53: Kontrol Et toast `…5100135843: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı` (istemci `talep-d989929f5be9476c` = #28/#30 sonrası).
+- Yol: `runCheck` → capacity → F-010 `depot_discovery_issued` → `scope_from_reservation` / `UNIQUE_STOCK_LEGS`.
+- Kalan kök: (1) aynı rezervasyonda çok hedefli ZMM048 satırları keşif hedefi tekilken global `len(scopes)!=1`; (2) depo rotası tekilken çelişen dolu birimler (AD vs M) + 3+ MB51 bacağı (401 gürültü) → stock_legs kurtaramıyordu.
+- Düzeltme: `scope_from_reservation(target_uy/dy, preferred_uom)`; master/preferred ile birim çözümleme; `_zmm048_source_hint` + stock_legs hint; reconcile referansında hedef filtresi; `scope_in_legs` ile gürültü bacağı.
+- Test: `tests.test_depo_birim_dogrulama` (+ keşif/MB51). Gerçekten farklı kaynak depolar / master’a uymayan birim çelişkisi fail-closed.
+- PR branch: `cursor/depo-birim-5100135843-0cc1`.
+
 ## F003-MB51-001 — 2026-12-03 — MB51 anahtarlı satır deltası
 
 - Halit / DTK-55: MB51 INDEX rebuild her değişimde `DELETE`+tam reload olmamalı; ZMM098/MB52 gibi satır deltası.

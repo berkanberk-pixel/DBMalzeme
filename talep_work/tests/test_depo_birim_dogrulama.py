@@ -148,15 +148,15 @@ class DepoBirimDogrulamaTests(unittest.TestCase):
         c.execute("INSERT INTO mb52 VALUES ('5100141078','6510','M','YENI',5,50)")
         c.execute("""INSERT INTO kesif VALUES
             ('Y206','5100141078','K','M','',9000,9000,0,0,'KET_Verileri',1)""")
-        # Boş satır MB52 ile M olur; ST kardeş birim → scope_from_reservation fail.
-        # depot_actual stock_legs + reconcile UNIQUE_STOCK_LEGS ile keşif fiili korunur.
+        # Boş satır MB52 ile M olur; ST kardeş birim → master M ile çözülür
+        # (eski yol: scope fail + stock_legs UNIQUE_STOCK_LEGS).
         c.execute("""INSERT INTO zmm048 VALUES
             ('R-1078B','5100141078','X',100,'','6510','Y200','6520','Y206')""")
         c.execute("""INSERT INTO zmm048 VALUES
             ('R-1078B','5100141078','X',50,'ST','6510','Y200','6520','Y206')""")
         self._stock_ledger_pair(c, 'R-1078B', '5100141078', ('6510', 'Y200'), ('6520', 'Y206'), 3000)
-        with self.assertRaises(ValueError):
-            mb51.scope_from_reservation(c, 'R-1078B', '5100141078')
+        scope = mb51.scope_from_reservation(c, 'R-1078B', '5100141078')
+        self.assertEqual(scope['uom'], 'M')
         out = facts.read_facts(
             c,
             {'targetUY': '6520', 'targetDY': 'Y206', 'sourceUY': '6510',
@@ -167,6 +167,87 @@ class DepoBirimDogrulamaTests(unittest.TestCase):
         mat = out['materials']['5100141078']
         self.assertEqual(mat['discoveryGiven'], 3000.0)
         self.assertEqual(mat['discoveryRemaining'], 6000.0)
+
+    def test_multi_target_zmm048_filters_discovery_target(self):
+        """5100135843: aynı rezervasyonda başka hedef satırları Y206 keşfini düşürmez."""
+        c = self._connection()
+        mat = '5100135843'
+        c.execute("INSERT INTO depots VALUES ('6520','Y206','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6520','Y206',1000)")
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','M','YENI',10,100)", (mat,))
+        c.execute("INSERT INTO mb52 VALUES (?,'6520','M','YENI',5,50)", (mat,))
+        c.execute("INSERT INTO mb52 VALUES (?,'6530','M','YENI',5,50)", (mat,))
+        c.execute("""INSERT INTO kesif VALUES
+            ('Y206',?,'K','M','',8000,8000,0,0,'KET_Verileri',1)""", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-MULTI',?,'X',100,'M','6510','Y200','6520','Y206')""", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-MULTI',?,'X',50,'M','6510','Y200','6530','Y207')""", (mat,))
+        self._stock_ledger_pair(c, 'R-MULTI', mat, ('6510', 'Y200'), ('6520', 'Y206'), 3000)
+        self._stock_ledger_pair(c, 'R-MULTI', mat, ('6510', 'Y200'), ('6530', 'Y207'), 1000)
+        # Doc ids collide in helper — patch second pair docs.
+        c.execute("UPDATE mb51 SET doc='D2' WHERE plant='6530' OR dy='Y207'")
+        with self.assertRaises(ValueError):
+            mb51.scope_from_reservation(c, 'R-MULTI', mat)
+        scope = mb51.scope_from_reservation(
+            c, 'R-MULTI', mat, target_uy='6520', target_dy='Y206', preferred_uom='M')
+        self.assertEqual(scope['target_dy'], 'Y206')
+        self.assertEqual(scope['source_dy'], 'Y200')
+        out = facts.read_facts(
+            c,
+            {'targetUY': '6520', 'targetDY': 'Y206', 'sourceUY': '6510',
+             'materials': [{'materialCode': mat}]},
+            [],
+            {},
+        )
+        row = out['materials'][mat]
+        self.assertEqual(row['discoveryGiven'], 3000.0)
+        self.assertEqual(row['discoveryRemaining'], 5000.0)
+
+    def test_conflicting_uom_resolved_via_master_with_noise_leg(self):
+        """5100135843: AD vs M + 401 gürültü bacağı; MB52/keşif M ile tekil rota."""
+        c = self._connection()
+        mat = '5100135843'
+        c.execute("INSERT INTO depots VALUES ('6520','Y206','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6520','Y206',1000)")
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','M','YENI',10,100)", (mat,))
+        c.execute("INSERT INTO mb52 VALUES (?,'6520','M','YENI',5,50)", (mat,))
+        c.execute("""INSERT INTO kesif VALUES
+            ('Y206',?,'K','M','',8000,8000,0,0,'KET_Verileri',1)""", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-UOM',?,'X',100,'AD','6510','Y200','6520','Y206')""", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-UOM',?,'X',50,'M','6510','Y200','6520','Y206')""", (mat,))
+        self._stock_ledger_pair(c, 'R-UOM', mat, ('6510', 'Y200'), ('6520', 'Y206'), 2500)
+        c.execute(
+            """INSERT INTO mb51(doc,date,posting_date,movement,material_code,qty,uom,plant,dy,
+               reservation,route_layout,uom_layout,doc_year,doc_item) VALUES
+               ('D3','2026-01-01','2026-01-01','401',?,?, '',?,?,?,'STOCK_LEDGER','MASTER_BASE_REQUIRED','2026','1')""",
+            (mat, 10, '6599', 'Y999', 'R-UOM'))
+        # Master MB52 = M → AD/M çelişkisini preferred olmasa da çözer.
+        scope = mb51.scope_from_reservation(c, 'R-UOM', mat)
+        self.assertEqual(scope['uom'], 'M')
+        out = facts.read_facts(
+            c,
+            {'targetUY': '6520', 'targetDY': 'Y206', 'sourceUY': '6510',
+             'materials': [{'materialCode': mat}]},
+            [],
+            {},
+        )
+        row = out['materials'][mat]
+        self.assertEqual(row['discoveryGiven'], 2500.0)
+        self.assertEqual(row['discoveryRemaining'], 5500.0)
+
+    def test_conflicting_uoms_without_master_match_still_fail(self):
+        c = self._connection()
+        mat = '5100135843'
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','KG','YENI',10,100)", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-BAD',?,'X',100,'AD','6510','Y200','6520','Y206')""", (mat,))
+        c.execute("""INSERT INTO zmm048 VALUES
+            ('R-BAD',?,'X',50,'M','6510','Y200','6520','Y206')""", (mat,))
+        with self.assertRaises(ValueError):
+            mb51.scope_from_reservation(c, 'R-BAD', mat, preferred_uom='KG')
 
 
 if __name__ == '__main__':

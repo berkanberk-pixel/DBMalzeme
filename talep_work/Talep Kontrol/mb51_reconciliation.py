@@ -103,12 +103,26 @@ def _collapse_uom_scopes(scopes):
     return collapsed
 
 
-def scope_from_reservation(connection, reservation, material):
+def scope_from_reservation(connection, reservation, material,
+                            target_uy='', target_dy='', preferred_uom=''):
+    """ZMM048'den tekil kaynak-hedef-birim kapsamı.
+
+    target_uy/target_dy verilirse yalnız o hedefe giden satırlar dikkate alınır
+    (aynı rezervasyonda başka hedefler keşif fiilini düşürmez). preferred_uom
+    veya MB52 master_unit, depo rotası tekilken çelişen dolu birimleri çözer.
+    """
     rows = connection.execute('''SELECT DISTINCT source_uy,source_dy,target_uy,target_dy,uom
           FROM zmm048 WHERE reservation_no=? AND material_code=?''',
           (text(reservation), text(material))).fetchall()
     if not rows:
         raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
+    want_uy, want_dy = text(target_uy), text(target_dy)
+    if want_uy and want_dy:
+        targeted = [r for r in rows
+                    if text(r[2]) == want_uy and text(r[3]) == want_dy]
+        if not targeted:
+            raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
+        rows = targeted
     # ZMM048 «Giriş ölçü birimi» sık boş; boş birimi MB52 tekil temel birimiyle doldur.
     # Aksi halde '' ile 'AD' ayrı kapsam sayılıp keşif/MB51 doğrulaması düşer.
     scopes = set()
@@ -120,17 +134,32 @@ def scope_from_reservation(connection, reservation, material):
                 scope['uom'] = filled
         scopes.add(tuple(scope[k] for k in _SCOPE_KEYS))
     scopes = _collapse_uom_scopes(scopes)
-    if len(scopes) != 1:
-        raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
-    return dict(zip(_SCOPE_KEYS, scopes.pop()))
+    if len(scopes) == 1:
+        return dict(zip(_SCOPE_KEYS, scopes.pop()))
+    # Depo rotası tekil, birim çelişkili: keşif/MB52 birimi çakışan dolu
+    # birimlerden biriyle eşleşiyorsa onu seç (uydurma yok).
+    depots = {scope[:4] for scope in scopes}
+    if len(depots) == 1:
+        depot = next(iter(depots))
+        nonempty = {scope[4] for scope in scopes if scope[4]}
+        pref = unit(preferred_uom)
+        filled = master_unit(connection, material, depot[0], depot[2])
+        for candidate in (pref, filled):
+            if candidate and candidate in nonempty:
+                return dict(zip(_SCOPE_KEYS, depot + (candidate,)))
+            if candidate and not nonempty:
+                return dict(zip(_SCOPE_KEYS, depot + (candidate,)))
+    raise ValueError('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
 
 
-def scope_from_stock_legs(rows, target_uy, target_dy, uom):
+def scope_from_stock_legs(rows, target_uy, target_dy, uom, hint_source=None):
     """ZMM048 yokken STOCK_LEDGER: bilinen hedef + tek diğer stok bacağı = kaynak.
 
     Keşif fiili (F-010) için: tamamlanmış rezervasyon ZMM048'den düşer ama MB51
     stok bacakları kalır. Hedef depo biliniyorsa ve rezervasyonda tam iki stok
     deposu varsa kaynak/hedef uydurulmaz — tek alternatif kaynak seçilir.
+    3+ bacakta hint_source (ZMM048 hedefe göre tekil kaynak) bacaklar içindeyse
+    o kaynak kullanılır; aksi halde fail-closed.
     """
     target = (text(target_uy), text(target_dy))
     resolved = unit(uom)
@@ -141,12 +170,34 @@ def scope_from_stock_legs(rows, target_uy, target_dy, uom):
     if target not in legs:
         return None
     others = [leg for leg in legs if leg != target]
-    if len(others) != 1:
-        return None
-    source = others[0]
+    if len(others) == 1:
+        source = others[0]
+    else:
+        hint = None
+        if hint_source is not None:
+            hint = (text(hint_source[0]), text(hint_source[1])) if len(hint_source) >= 2 else None
+        if hint and all(hint) and hint in others:
+            source = hint
+        else:
+            return None
     if not all(source) or source == target:
         return None
     return make_scope(source[0], source[1], target[0], target[1], resolved)
+
+
+def _zmm048_source_hint(connection, reservation, material, target_uy, target_dy):
+    """Hedefe giden ZMM048 satırlarından tekil kaynak deposu (birim yok sayılır)."""
+    want_uy, want_dy = text(target_uy), text(target_dy)
+    if not (want_uy and want_dy):
+        return None
+    rows = connection.execute(
+        '''SELECT DISTINCT source_uy,source_dy FROM zmm048
+           WHERE reservation_no=? AND material_code=? AND target_uy=? AND target_dy=?''',
+        (text(reservation), text(material), want_uy, want_dy)).fetchall()
+    sources = {(text(r[0]), text(r[1])) for r in rows if text(r[0]) and text(r[1])}
+    if len(sources) != 1:
+        return None
+    return sources.pop()
 
 
 def reconcile_rows(rows, reservation, material, approved_qty, scope):
@@ -320,17 +371,25 @@ def reconcile_connection(connection, reservation, material, approved_qty=0, scop
             legs={(text(r.get('plant')),text(r.get('dy'))) for r in rows
                   if text(r.get('plant')) and text(r.get('dy'))}
             expected={(scope['source_uy'],scope['source_dy']),(scope['target_uy'],scope['target_dy'])}
-            unique_legs=(all(scope.get(k) for k in _SCOPE_KEYS) and len(legs)==2 and legs==expected
-                         and (scope['source_uy'],scope['source_dy'])!=(scope['target_uy'],scope['target_dy']))
+            scope_in_legs=(all(scope.get(k) for k in _SCOPE_KEYS) and expected <= legs
+                           and (scope['source_uy'],scope['source_dy'])!=(scope['target_uy'],scope['target_dy']))
+            # Tam iki bacak = klasik UNIQUE_STOCK_LEGS; fazladan gürültü bacağı
+            # (401/411 vb.) varken yalnız ZMM048/hedef ipucuyla gelen kapsam kabul.
+            unique_legs=scope_in_legs and len(legs)==2 and legs==expected
             if current:
                 try:
-                    reference=scope_from_reservation(connection,reservation,material)
+                    # Sağlanan kapsamdaki hedefe göre filtrele; çok hedefli
+                    # ZMM048 keşif fiilini yeniden düşürmesin (#30 ailesi).
+                    reference=scope_from_reservation(
+                        connection,reservation,material,
+                        target_uy=scope.get('target_uy'),target_dy=scope.get('target_dy'),
+                        preferred_uom=scope.get('uom'))
                 except ValueError:
                     # ZMM048 birim/kapsam belirsizken (ör. '' vs AD, MB52 yedeksiz)
                     # depot_actual UNIQUE_STOCK_LEGS ile kurtarmış olabilir; aynı
                     # stok bacağı eşleşmesi burada da kabul edilir — aksi halde
                     # keşif fiili aynı toast ile yeniden düşer.
-                    if unique_legs:
+                    if scope_in_legs:
                         scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_STOCK_LEGS')
                     else:
                         return unknown('Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı.')
@@ -440,11 +499,15 @@ def depot_actual(connection, material, target_uy, target_dy, uom):
         routes = set()
         if any(r.get('route_layout') == 'STOCK_LEDGER' for r in local):
             try:
-                scope = scope_from_reservation(connection, reservation, material)
+                scope = scope_from_reservation(
+                    connection, reservation, material,
+                    target_uy=target_uy, target_dy=target_dy, preferred_uom=uom)
             except ValueError as exc:
                 # Tamamlanmış rezervasyon ZMM048'den silinmiş olabilir; bilinen
                 # hedef depo + tek diğer stok bacağı ile kapsamı kurtar.
-                scope = scope_from_stock_legs(rows, target_uy, target_dy, uom)
+                # Çok hedefli/gürültülü bacaklarda ZMM048 kaynak ipucu kullan.
+                hint = _zmm048_source_hint(connection, reservation, material, target_uy, target_dy)
+                scope = scope_from_stock_legs(rows, target_uy, target_dy, uom, hint_source=hint)
                 if not scope:
                     return unknown(str(exc))
             if not scope.get('uom'):
