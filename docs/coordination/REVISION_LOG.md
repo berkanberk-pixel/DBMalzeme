@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-LOGO-001 — 2026-12-03 — Native splash logo rock (sağa sola)
+
+- Halit / DTK-49 clarification: splash motion isteği üç nokta (#34) değil; logo/banner panelinin «sağa sola dönen» rock hareketi daha akıcı ve belirgin olsun.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `Update-SplashBrandRock` (GDI+ `RotateTransform` + soft sway, 40ms timer, ~2.9s cycle, ±5.5° + 3rd harmonic). Brand kaynak: `talep-kontrol-banner.png`; nokta animasyonuna dokunulmadı.
+- Asset: `assets/brand/talep-kontrol-acilis.gif` aynı parametrelerle yenilendi (72×40ms, ~1.0MB).
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion`. WinForms canlı koşum bu ortamda yok; preview agent store `media/splash-logo-rock-preview.{png,gif}`.
+- PR branch: `cursor/splash-logo-rock-motion-9ebb` (merge yok).
+
 ## REF-TEDAS-001 — 2026-12-03 — Yardım Teknik Referanslar (TEDAŞ + el kitabı)
 
 - Halit / DTK-48: «TEDAŞ el kitabı merge et» — onaylı dilim: Yardım → Teknik Referanslar.
