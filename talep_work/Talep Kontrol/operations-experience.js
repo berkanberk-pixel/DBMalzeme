@@ -39,7 +39,7 @@ function menu(){const nav=$('.sidebar-nav');if(!nav||nav.dataset.fix28q)return;
  // Direct tabs go to the real reports/users panes rather than the dashboard or the DC home.
  ['Raporlar',[['TESİS Kontrol Geçmişi','tesisHistory'],['Yönetim Raporları',null,'reports']]],
  ['Yönetim',[['Kullanıcılar ve Yetkiler',null,'users'],['Ayarlar','settings']]],
- ['Yardım',[['Kullanım Kılavuzu','help']]]
+ ['Yardım',[['Kullanım Kılavuzu','help'],['Teknik Referanslar','techRefs']]]
  ];
  nav.replaceChildren();nav.dataset.fix28q='1';const star=mk('div','q28-fav-area');const favTitle=mk('div','q28-fav-title','★ Sık Kullanılanlar');star.appendChild(favTitle);const favList=mk('div','q28-fav-list');star.appendChild(favList);nav.appendChild(star);
  const seen=new Set();const all=[];for(const [groupName,entries] of groups){const det=mk('details','q28-group');det.open=groupName==='Operasyonlar';const h=mk('summary','q28-group-title',groupName);det.appendChild(h);const wrap=mk('div','q28-group-items');for(const [name,key,action] of entries){let node=key?orig[key]:null;if(node&&!seen.has(key)){seen.add(key);const txt=node.querySelector('span:last-child');if(txt)txt.textContent=name}else{node=item(name,action,key)}node.classList.add('q28-nav-entry');const slot=mk('div','q28-nav-row');slot.dataset.menuKey=key||action||name;slot.appendChild(node);

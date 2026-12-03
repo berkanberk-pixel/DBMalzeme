@@ -45,8 +45,9 @@ def iter_candidates_limited(root: Path, recursive: bool, max_depth: int = DEFAUL
     """CSV/Excel adayları. recursive=True olsa bile max_depth ile sınırlanır ([10])."""
     if not root.exists() or not root.is_dir():
         return []
+    # 10-Referans = TEDAŞ el kitabı / teknik referans (ACTIVE kaynak değil).
     blocked = {'kontrol_baslik', 'kontrol_malzeme', 'kontrol_proje', 'kayitlar', '0-database',
-               '9-uygulama', '9-testsap', 'panel-yetkileri', 'kaynak_verileri'}
+               '9-uygulama', '9-testsap', 'panel-yetkileri', 'kaynak_verileri', '10-referans'}
     out = []
     try:
         if not recursive or max_depth <= 0:

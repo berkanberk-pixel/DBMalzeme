@@ -1,6 +1,8 @@
 {
   "external_root": "\\\\cedas.com\\paylasim\\GM_Planlama_Tesis_Direktorlugu\\MALZEME YÖNETİMİ MÜDÜRLÜĞÜ\\3 - Müdürlük Ortak Alan\\1-Ortak Döküman Alanı\\8-Talep Kontrol",
   "corporate_document_root": "\\\\cedas.com\\paylasim\\GM_Planlama_Tesis_Direktorlugu\\MALZEME YÖNETİMİ MÜDÜRLÜĞÜ\\3 - Müdürlük Ortak Alan\\1-Ortak Döküman Alanı",
+  "reference_root": "",
+  "reference_handbook_root": "",
   "recursive": true,
   "scan_max_depth": 1,
   "csv_only": false,
