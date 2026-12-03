@@ -846,6 +846,21 @@ try {
                     return
                 }
                 try {$sender.CoreWebView2.Settings.AreDefaultContextMenusEnabled=$false} catch{}
+                # Teknik Referanslar: TEDAŞ şartname sitesi X-Frame-Options:SAMEORIGIN gönderir.
+                # Uygulama içi iframe için trusted ancestor = localhost GUI origin.
+                try {
+                    $frameAncestor='http://127.0.0.1:'+$script:serverPort
+                    $sender.CoreWebView2.Add_FrameNavigationStarting({param($core,$nav)
+                        try {
+                            $uri=[string]$nav.Uri
+                            if($uri -and ($uri.StartsWith('https://www.tedas.gov.tr',[StringComparison]::OrdinalIgnoreCase) -or $uri.StartsWith('https://tedas.gov.tr',[StringComparison]::OrdinalIgnoreCase))){
+                                $nav.AdditionalAllowedFrameAncestors=$frameAncestor
+                            }
+                        } catch {}
+                    })
+                } catch {
+                    try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | FrameNavigationStarting wire skipped: '+$_.Exception.Message) -Encoding UTF8 } catch {}
+                }
                 # Optional page messages: ready is no longer a splash gate; boot-error
                 # only kills splash if workspace has not opened yet.
                 try {
