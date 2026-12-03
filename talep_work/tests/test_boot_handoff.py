@@ -77,6 +77,23 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn("$brandFile=$LogoFile", ps1)
         self.assertIn('Update-SplashBrandRock', ps1[ps1.index('$timer.Add_Tick'):])
 
+    def test_native_splash_loader_dots_compact(self):
+        """Halit / DTK-51: three cyan loader dots smaller/less prominent; rock stays."""
+        ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
+        self.assertIn("$script:dotBox=26", ps1)
+        self.assertIn("$script:dotsGap=28", ps1)
+        # Compact font pulse (~11–15pt), not the enlarged 22–34pt set.
+        self.assertIn("Font('Segoe UI',11,", ps1)
+        self.assertIn("Font('Segoe UI',13,", ps1)
+        self.assertIn("Font('Segoe UI',15,", ps1)
+        self.assertNotIn("Font('Segoe UI',22,", ps1)
+        self.assertNotIn("Font('Segoe UI',34,", ps1)
+        self.assertIn('-3.0*$ease', ps1)
+        self.assertNotIn('-7.0*$ease', ps1)
+        # Logo rock must remain on the same splash timer.
+        self.assertIn('function Update-SplashBrandRock', ps1)
+        self.assertIn('Update-SplashBrandRock', ps1[ps1.index('$timer.Add_Tick'):])
+
     def test_api_files_supports_light(self):
         py = (ROOT / 'server.py').read_text(encoding='utf-8')
         files_block = py[py.index("if route == '/api/files'"):py.index("if route == '/api/file'")]
