@@ -468,12 +468,22 @@ try {
     $detail=New-Label 'Çalışma alanınız hazırlanıyor' 11 ([Drawing.Color]::FromArgb(0,205,234))
     $detail.BackColor=[Drawing.Color]::Transparent
     $detail.TextAlign='MiddleCenter';$detail.Height=58;$splash.Controls.Add($detail)
-    # Three slowly breathing dots instead of a fast-moving ellipsis or marquee.
+    # Three larger cyan dots: brightness wave + vertical lift + size pulse (3 motions).
+    $script:dotFonts=@(
+        (New-Object System.Drawing.Font('Segoe UI',22,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
+        (New-Object System.Drawing.Font('Segoe UI',28,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
+        (New-Object System.Drawing.Font('Segoe UI',34,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point))
+    )
+    $script:dotsLayoutTop=0
+    $script:dotsLayoutLeft=0
+    $script:dotsGap=52
+    $script:dotBox=52
     $dots=@()
     for($i=0;$i -lt 3;$i++){
-        $dot=New-Label ([string][char]0x25CF) 13 ([Drawing.Color]::FromArgb(77,142,167))
+        $dot=New-Label ([string][char]0x25CF) 28 ([Drawing.Color]::FromArgb(0,150,175))
         $dot.BackColor=[Drawing.Color]::Transparent
-        $dot.Width=26;$dot.Height=26;$dot.TextAlign='MiddleCenter'
+        $dot.Width=$script:dotBox;$dot.Height=$script:dotBox;$dot.TextAlign='MiddleCenter'
+        $dot.Font=$script:dotFonts[1]
         $splash.Controls.Add($dot)
         $dots+=,$dot
     }
@@ -518,14 +528,18 @@ try {
         $detail.Left=[int](($w-$detail.Width)/2)
         $detail.Top=$loading.Bottom+1
         $detail.Height=51
+        $span=($script:dotsGap*($dots.Count-1))+$script:dotBox
+        $script:dotsLayoutLeft=[int](($w-$span)/2)
+        $script:dotsLayoutTop=$detail.Bottom+10
         for($i=0;$i -lt $dots.Count;$i++){
-            $dots[$i].Left=[int](($w-78)/2)+26*$i
-            $dots[$i].Top=$detail.Bottom+3
+            $dots[$i].Width=$script:dotBox;$dots[$i].Height=$script:dotBox
+            $dots[$i].Left=$script:dotsLayoutLeft+($script:dotsGap*$i)
+            $dots[$i].Top=$script:dotsLayoutTop
         }
         $progress.Left=[int](($w-$progress.Width)/2)
         $progress.Top=$detail.Bottom+10
         $openLog.Left=[int](($w-315)/2)
-        $openLog.Top=$dots[0].Bottom+7
+        $openLog.Top=$script:dotsLayoutTop+$script:dotBox+10
         $retry.Left=$openLog.Right+10
         $retry.Top=$openLog.Top
     })
@@ -662,22 +676,45 @@ try {
 
     $window.Add_Shown({$window.Width=$window.Width+1;$window.Width=$window.Width-1})
     $timer=New-Object System.Windows.Forms.Timer
-    $timer.Interval=140
+    # ~25 fps keeps color/lift easing fluid without heavy GDI churn.
+    $timer.Interval=40
     $timer.Add_Tick({
         if($script:ready){return}
         $script:tickCount++
-        # Dot opacity moves gently in a 3-second wave, without moving the text.
-        $wave=($script:tickCount*0.14*[Math]::PI*2/3.0)
+        # Time-based phase (2.6s cycle): smoother than tick-count sine steps.
+        $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
+        if($elapsed -lt 0){$elapsed=0}
+        $period=2.6
+        $twoPi=2.0*[Math]::PI
         for($i=0;$i -lt $dots.Count;$i++){
-            $v=0.5+0.5*[Math]::Sin($wave-$i*0.72)
-            $v=0.20+0.55*$v
-            # Smooth cyan breathing dots on a fully transparent background.
-            $r=[int](77+(128-77)*$v)
-            $g=[int](142+(211-142)*$v)
-            $b=[int](167+(225-167)*$v)
+            $phase=(($elapsed/$period)*$twoPi)-($i*($twoPi/3.0))
+            $s=[Math]::Sin($phase)
+            # Smoothstep on normalized sine → softer attack/release than raw sine.
+            $t=0.5+0.5*$s
+            $ease=$t*$t*(3.0-2.0*$t)
+            # Motion 1 — brightness: muted teal → brand cyan (0,205,234).
+            $r=[int](28+(0-28)*$ease)
+            $g=[int](118+(205-118)*$ease)
+            $b=[int](138+(234-138)*$ease)
+            if($r -lt 0){$r=0};if($r -gt 255){$r=255}
+            if($g -lt 0){$g=0};if($g -gt 255){$g=255}
+            if($b -lt 0){$b=0};if($b -gt 255){$b=255}
             $dots[$i].ForeColor=[Drawing.Color]::FromArgb($r,$g,$b)
+            # Motion 2 — soft vertical lift (clearer presence, no glow).
+            $lift=[int][Math]::Round(-7.0*$ease)
+            $dots[$i].Top=$script:dotsLayoutTop+$lift
+            # Motion 3 — size pulse via cached fonts (no per-tick Font alloc).
+            $fi=0
+            if($ease -ge 0.66){$fi=2}elseif($ease -ge 0.33){$fi=1}
+            if(-not [object]::ReferenceEquals($dots[$i].Font,$script:dotFonts[$fi])){
+                $dots[$i].Font=$script:dotFonts[$fi]
+            }
+            if($script:dotsLayoutLeft -ge 0){
+                $dots[$i].Left=$script:dotsLayoutLeft+($script:dotsGap*$i)
+            }
         }
-        if($script:tickCount%6 -ne 0){return}
+        # Health / bootstrap checks ~every 800ms (was every 6×140ms).
+        if($script:tickCount%20 -ne 0){return}
         # Splash opens on NavigationCompleted (not JS ready). Keep a longer
         # ceiling for slow Python/WebView2/network bootstrap only.
         if(([DateTime]::UtcNow-$script:started).TotalMinutes -gt 15){Show-Error 'Başlatma zaman aşımına uğradı. Ağ, Python ve WebView2 bileşenlerini kontrol edin.';return}
@@ -929,6 +966,7 @@ Start-Process -FilePath (Join-Path `$PSHOME 'powershell.exe') -ArgumentList @('-
         try{if($brand.Image){$brand.Image.Dispose()}}catch{}
         try{if($script:brandStream){$script:brandStream.Dispose()}}catch{}
         try{if($window.Icon){$window.Icon.Dispose()}}catch{}
+        if($script:dotFonts){foreach($f in $script:dotFonts){try{if($f){$f.Dispose()}}catch{}}}
     })
     [System.Windows.Forms.Application]::Run($window)
 } catch {

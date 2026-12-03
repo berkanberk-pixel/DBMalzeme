@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-ANIM-001 — 2026-12-03 — Native splash loader motion
+
+- Halit / DTK-47: Açılış splash’ındaki üç küçük cyan nokta daha akıcı ve belirgin olsun («Talep Kontrol hazırlanıyor» altı).
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` (WinForms Label+Timer; HTML `#loadingScreen` değil).
+- Değişiklik: noktalar ~13pt→22–34pt (kutu/aralık 52); 40ms timer; time-based 2.6s smoothstep; brightness + vertical lift + cached font size pulse; brand cyan `0,205,234`; glow/mor yok.
+- Test: `test_boot_handoff` splash gate + `test_app_icon_assets` START_GUI ikon OK. WinForms canlı koşum bu ortamda yok; preview `media/splash-loader-preview.png` (agent store).
+- PR branch: `cursor/splash-loader-motion-7301` (merge yok).
+
 ## UX-SESSION-001 — 2026-12-03 — Header «Sorumlu iller» açılışta
 
 - Halit / DTK-46 / İlk-18: Açılışta kullanıcı chip «Sorumlu iller: —» kalıyor; chip tıklanınca (Veri Merkezi → Kullanıcı) doluyor.
