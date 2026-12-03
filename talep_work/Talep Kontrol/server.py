@@ -4897,6 +4897,27 @@ def _open_local_path_or_url(target: str):
     subprocess.Popen([opener, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+HANDBOOK_HTTP_PREFIX = '/api/tech-refs/handbook/'
+
+
+def resolve_handbook_asset(rel_path: str, cfg=None) -> Path:
+    """Serve only files under the UNC handbook root (path-traversal safe)."""
+    rel = urllib.parse.unquote(str(rel_path or '')).replace('\\', '/').lstrip('/')
+    if not rel or rel.endswith('/') or '..' in Path(rel).parts:
+        raise ValueError('Geçersiz el kitabı yolu.')
+    handbook = _handbook_path(cfg).resolve()
+    if not handbook.is_dir():
+        raise FileNotFoundError('El kitabı klasörü bulunamadı: ' + str(handbook))
+    candidate = (handbook / rel).resolve()
+    try:
+        candidate.relative_to(handbook)
+    except ValueError as exc:
+        raise PermissionError('El kitabı kökü dışı yol.') from exc
+    if not candidate.is_file():
+        raise FileNotFoundError('Dosya bulunamadı: ' + rel)
+    return candidate
+
+
 def tech_refs_status():
     """Yardım → Teknik Referanslar: link + UNC el kitabı durumu (ACTIVE kaynak değil)."""
     cfg = load_config()
@@ -4909,6 +4930,9 @@ def tech_refs_status():
     overlap = bool(set(APP_SOURCE_FOLDERS) & NON_SOURCE_APP_FOLDERS)
     return {
         'sartnameUrl': TEDAS_SARTNAME_URL,
+        'sartnameEmbedUrl': TEDAS_SARTNAME_URL,
+        'handbookEmbedUrl': HANDBOOK_HTTP_PREFIX + 'index.html',
+        'viewerMode': 'in-app',
         'referenceRoot': str(ref_root),
         'handbookPath': str(handbook),
         'handbookIndex': str(index),
@@ -4927,32 +4951,51 @@ def tech_refs_status():
     }
 
 
-def open_tech_ref(kind: str):
-    """kind: sartname | handbook | handbook-index | reference-root"""
+def open_tech_ref(kind: str, *, external: bool = False):
+    """kind: sartname | handbook | handbook-index | reference-root
+
+    Şartname ve el kitabı HTML varsayılan olarak uygulama içi gömülü görüntüleyici
+    için URL döner (harici tarayıcı açılmaz). Klasör hedefleri OS Explorer ile açılır.
+    external=True yalnızca bilinçli harici açılış için (yedek).
+    """
     kind = str(kind or '').strip().lower().replace('_', '-')
     status = tech_refs_status()
     if kind in ('sartname', 'url', 'web'):
-        _open_local_path_or_url(status['sartnameUrl'])
-        return {'opened': 'sartname', 'path': status['sartnameUrl'], **status}
+        if external:
+            _open_local_path_or_url(status['sartnameUrl'])
+        return {
+            'opened': 'sartname',
+            'mode': 'external' if external else 'in-app',
+            'embedUrl': status['sartnameEmbedUrl'],
+            'path': status['sartnameUrl'],
+            **status,
+        }
     if kind in ('reference', 'reference-root', 'folder-root'):
         path = Path(status['referenceRoot'])
         if not path.is_dir():
             raise ValueError('Referans klasörü bulunamadı: ' + str(path))
         _open_local_path_or_url(str(path))
-        return {'opened': 'reference-root', 'path': str(path), **status}
+        return {'opened': 'reference-root', 'mode': 'folder', 'path': str(path), **status}
     if kind in ('handbook-index', 'index', 'html'):
         path = Path(status['handbookIndex'])
         if not path.is_file():
             raise ValueError(
                 'El kitabı index.html bulunamadı. UNC yolunu kontrol edin: ' + status['handbookPath']
             )
-        _open_local_path_or_url(str(path))
-        return {'opened': 'handbook-index', 'path': str(path), **status}
+        if external:
+            _open_local_path_or_url(str(path))
+        return {
+            'opened': 'handbook-index',
+            'mode': 'external' if external else 'in-app',
+            'embedUrl': status['handbookEmbedUrl'],
+            'path': str(path),
+            **status,
+        }
     if kind in ('handbook', 'el-kitabi', 'kitap', 'folder'):
         path = Path(status['handbookPath'])
         if path.is_dir():
             _open_local_path_or_url(str(path))
-            return {'opened': 'handbook', 'path': str(path), **status}
+            return {'opened': 'handbook', 'mode': 'folder', 'path': str(path), **status}
         raise ValueError(
             'El kitabı klasörü bulunamadı. Ops: '
             + status['referenceRoot']
@@ -6929,7 +6972,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload=self._read_json(max_bytes=16*1024) or {}
                 kind=str(payload.get('kind') or payload.get('target') or '').strip()
-                return self._send_json({'ok':True,**open_tech_ref(kind)})
+                external=bool(payload.get('external') or payload.get('forceExternal'))
+                return self._send_json({'ok':True,**open_tech_ref(kind, external=external)})
             except ValueError as exc:return self._send_json({'ok':False,'error':str(exc)},400)
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path in ('/api/settings','/api/settings-save'):
@@ -6976,6 +7020,18 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self._send_json({'ok':True,**tech_refs_status()})
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},500)
+        if route.startswith(HANDBOOK_HTTP_PREFIX) or route.rstrip('/') == '/api/tech-refs/handbook':
+            rel = route[len(HANDBOOK_HTTP_PREFIX):] if route.startswith(HANDBOOK_HTTP_PREFIX) else 'index.html'
+            if not rel or rel.endswith('/'):
+                rel = (rel or '') + 'index.html'
+            try:
+                return self._send_file(resolve_handbook_asset(rel))
+            except FileNotFoundError as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 404)
+            except (ValueError, PermissionError) as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 403)
+            except Exception as exc:
+                return self._send_json({'ok': False, 'error': str(exc)}, 500)
         if route == '/api/form-library':
             try:
                 catalog=json.loads((APP_DIR/'templates'/'kurumsal'/'catalog.json').read_text(encoding='utf-8'))

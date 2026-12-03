@@ -1359,8 +1359,8 @@
         <div class="section-title-row template-library-title">
           <div>
             <h2>Teknik Referanslar <button class="tk-help-trigger" type="button" data-help-key="techRefs" aria-label="Teknik referanslar hakkında bilgi">?</button></h2>
-            <p class="muted">Resmi TEDAŞ şartname kataloğu ve UNC üzerindeki Elektrik Dağıtım Teknik El Kitabı. Karar motoru / ACTIVE kaynak değildir.</p>
-            <span class="template-library-label">2 referans</span>
+            <p class="muted">Resmi TEDAŞ şartname kataloğu ve UNC üzerindeki Elektrik Dağıtım Teknik El Kitabı — uygulama içinde açılır. Karar motoru / ACTIVE kaynak değildir.</p>
+            <span class="template-library-label">2 referans · uygulama içi</span>
           </div>
           <button id="techRefsRefreshBtn" class="btn btn-ghost" type="button">Durumu Yenile</button>
         </div>
@@ -1369,25 +1369,25 @@
           <p>El kitabı tabloları ve hesapları yaklaşık saha yardımcılarıdır; yürürlük ve zorunluluk için TEDAŞ sitesindeki şartname notlarını kullanın. Bu içerik Aktif paket ZIP’ine gömülmez ve kaynak taramasına (`10-Referans`) dahil edilmez.</p>
         </div>
         <div id="techRefsStatus" class="panel tk-tech-refs-status" aria-live="polite">Durum yükleniyor…</div>
-        <div class="template-library-list">
-          <article class="panel template-library-item">
+        <div class="template-library-list tk-tech-refs-cards">
+          <article class="panel template-library-item tk-tech-refs-card">
             <div class="template-library-file-icon tk-tech-refs-icon-web" aria-hidden="true">WEB</div>
             <div class="template-library-item-detail">
               <h3>TEDAŞ Teknik Şartnameler</h3>
               <p>Resmi katalog · yürürlük / zorunluluk tarihleri sitede</p>
-              <small>İnternet gerekli · Harici tarayıcıda açılır</small>
+              <small>İnternet gerekli · Uygulama içi panelde açılır</small>
             </div>
-            <button id="techRefsOpenSartnameBtn" class="btn btn-primary template-library-download" type="button">Sitede Aç</button>
+            <button id="techRefsOpenSartnameBtn" class="btn btn-primary template-library-download" type="button">Uygulamada Aç</button>
           </article>
-          <article class="panel template-library-item">
+          <article class="panel template-library-item tk-tech-refs-card">
             <div class="template-library-file-icon tk-tech-refs-icon-book" aria-hidden="true">ELK</div>
             <div class="template-library-item-detail">
               <h3>Elektrik Dağıtım Teknik El Kitabı</h3>
-              <p>Çevrimdışı HTML uygulama · tablolar, hesaplar, görseller</p>
+              <p>Çevrimdışı HTML · tablolar, hesaplar, görseller</p>
               <small id="techRefsHandbookHint">UNC: 8-Talep Kontrol\10-Referans\…</small>
             </div>
             <div class="tk-tech-refs-actions">
-              <button id="techRefsOpenHandbookBtn" class="btn btn-primary" type="button">Tarayıcıda Aç</button>
+              <button id="techRefsOpenHandbookBtn" class="btn btn-primary" type="button">Uygulamada Aç</button>
               <button id="techRefsOpenFolderBtn" class="btn btn-ghost" type="button">Klasörü Aç</button>
             </div>
           </article>
@@ -1396,6 +1396,24 @@
           <strong>Uygulama kılavuzu mu arıyorsunuz?</strong>
           <p>Talep Kontrol ekran adımları Yardım ve Kılavuz’dadır. Teknik şartname/el kitabı buradadır.</p>
           <button id="techRefsOpenHelpNav" class="btn btn-ghost" type="button">Yardım Merkezi’ne Git</button>
+        </div>
+        <div id="techRefsViewer" class="tk-tech-refs-viewer" hidden aria-hidden="true">
+          <div class="tk-tech-refs-viewer-chrome">
+            <div class="tk-tech-refs-viewer-brand">
+              <span class="tk-tech-refs-viewer-mark" aria-hidden="true">TK</span>
+              <div>
+                <strong id="techRefsViewerTitle">Teknik referans</strong>
+                <small id="techRefsViewerSub">Uygulama içi görüntüleyici</small>
+              </div>
+            </div>
+            <div class="tk-tech-refs-viewer-actions">
+              <button id="techRefsViewerReload" class="btn btn-ghost" type="button">Yenile</button>
+              <button id="techRefsViewerFolder" class="btn btn-ghost" type="button" hidden>Klasörü Aç</button>
+              <button id="techRefsViewerClose" class="btn btn-primary" type="button">Kapat</button>
+            </div>
+          </div>
+          <div id="techRefsViewerBusy" class="tk-tech-refs-viewer-busy" hidden>Yükleniyor…</div>
+          <iframe id="techRefsViewerFrame" class="tk-tech-refs-viewer-frame" title="Teknik referans görüntüleyici" referrerpolicy="no-referrer-when-downgrade"></iframe>
         </div>
       </section>
 

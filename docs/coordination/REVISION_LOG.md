@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## REF-TEDAS-002 — 2026-12-03 — Teknik Referanslar uygulama içi panel
+
+- Halit / DTK-50: Yardım → Teknik Referanslar kartları harici tarayıcı yerine **uygulama içi** açılmalı; UI Talep Kontrol chrome ile uyumlu.
+- UI: `#techRefsViewer` (nav rengi chrome + iframe); buton metni «Uygulamada Aç»; «Harici tarayıcıda» kopyası kaldırıldı; «Klasörü Aç» isteğe bağlı kaldı.
+- Sunucu: `GET /api/tech-refs/handbook/...` UNC el kitabı proxy (path-safe); `open_tech_ref` şartname/handbook-index varsayılan `mode=in-app` + `embedUrl` (harici açmaz).
+- Host: `START_GUI.ps1` `FrameNavigationStarting` → `AdditionalAllowedFrameAncestors` (TEDAŞ `X-Frame-Options: SAMEORIGIN` için localhost ancestor).
+- Help: `help-content.json` / `help-ui.js` adımlar güncellendi. Test: `tests.test_tech_refs`.
+- PR branch: `cursor/tech-refs-in-app-5adf` (merge yok).
+
 ## SPLASH-LOGO-001 — 2026-12-03 — Native splash logo rock (sağa sola)
 
 - Halit / DTK-49 clarification: splash motion isteği üç nokta (#34) değil; logo/banner panelinin «sağa sola dönen» rock hareketi daha akıcı ve belirgin olsun.

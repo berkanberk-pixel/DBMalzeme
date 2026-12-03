@@ -12,7 +12,7 @@ Ortak alan: `\\cedas.com\paylasim\...\1-Ortak Döküman Alanı`.
 
 - `8-Talep Kontrol` altı: `1-ZMM048`, `2-MB51`, `3-MB52`, `4-Keşifler`, `5-Tanımlar`, `6-ZMM098`
 - Üst klasör SAP kaynakları: `2-MB51`, `3-MB52`, `5-ZMM98`, `7-ZMM048`
-- Teknik referans (kaynak değil): `10-Referans\Elektrik-Dagitim-Teknik-El-Kitabi` — Yardım → Teknik Referanslar; ACTIVE taramasına girmez
+- Teknik referans (kaynak değil): `10-Referans\Elektrik-Dagitim-Teknik-El-Kitabi` — Yardım → Teknik Referanslar (uygulama içi panel); ACTIVE taramasına girmez
 
 Aynı kaynak birden fazla yerde varsa tarih, güven skoru ve boyutla en güncel/sağlıklı dosya seçilir; eşitlikte üst klasör tercih edilir. `9-TestSAP`, `9-Uygulama`, `0-Database` ve `10-Referans` kaynak olarak okunmaz. `.csv`, `.xlsx`, `.xlsm` desteklenir; `.xls` / `.xlsb` için Excel gerekebilir.
 
