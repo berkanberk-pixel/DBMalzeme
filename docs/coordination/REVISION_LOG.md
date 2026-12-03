@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-DOTS-001 — 2026-12-03 — Native splash loader dots küçült
+
+- Halit / DTK-51: Açılış splash üç cyan nokta daha küçük / daha az belirgin olsun; logo rock (#36 / SPLASH-LOGO-001) kalsın.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` (WinForms Label+Timer; HTML `#loadingScreen` değil).
+- Değişiklik: font nabzı 22–34pt → 11–15pt; kutu/aralık 52 → 26/28; dikey lift 7px → 3px. Softstep brightness + 40ms timer korunur; `Update-SplashBrandRock` dokunulmaz.
+- Test: `test_boot_handoff.test_native_splash_loader_dots_compact` + mevcut `test_native_splash_logo_rock_motion`.
+- PR branch: `cursor/splash-dots-kucult-7edb`.
+
 ## OPS-BACKUP-001 — 2026-12-03 — Haftalık GitHub veri yedeği (Release asset)
 
 - Halit / DTK-52: Tüm Talep Kontrol / DBMalzeme verisinin haftada bir GitHub’a yedeklenmesi.

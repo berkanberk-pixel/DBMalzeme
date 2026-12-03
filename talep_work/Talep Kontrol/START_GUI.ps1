@@ -533,19 +533,20 @@ try {
     $detail=New-Label 'Çalışma alanınız hazırlanıyor' 11 ([Drawing.Color]::FromArgb(0,205,234))
     $detail.BackColor=[Drawing.Color]::Transparent
     $detail.TextAlign='MiddleCenter';$detail.Height=58;$splash.Controls.Add($detail)
-    # Three larger cyan dots: brightness wave + vertical lift + size pulse (3 motions).
+    # Three compact cyan dots (Halit: smaller/less prominent than SPLASH-ANIM-001).
+    # Keep soft brightness + mild lift + size pulse; logo rock stays separate.
     $script:dotFonts=@(
-        (New-Object System.Drawing.Font('Segoe UI',22,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
-        (New-Object System.Drawing.Font('Segoe UI',28,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
-        (New-Object System.Drawing.Font('Segoe UI',34,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point))
+        (New-Object System.Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
+        (New-Object System.Drawing.Font('Segoe UI',13,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
+        (New-Object System.Drawing.Font('Segoe UI',15,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point))
     )
     $script:dotsLayoutTop=0
     $script:dotsLayoutLeft=0
-    $script:dotsGap=52
-    $script:dotBox=52
+    $script:dotsGap=28
+    $script:dotBox=26
     $dots=@()
     for($i=0;$i -lt 3;$i++){
-        $dot=New-Label ([string][char]0x25CF) 28 ([Drawing.Color]::FromArgb(0,150,175))
+        $dot=New-Label ([string][char]0x25CF) 13 ([Drawing.Color]::FromArgb(0,150,175))
         $dot.BackColor=[Drawing.Color]::Transparent
         $dot.Width=$script:dotBox;$dot.Height=$script:dotBox;$dot.TextAlign='MiddleCenter'
         $dot.Font=$script:dotFonts[1]
@@ -767,8 +768,8 @@ try {
             if($g -lt 0){$g=0};if($g -gt 255){$g=255}
             if($b -lt 0){$b=0};if($b -gt 255){$b=255}
             $dots[$i].ForeColor=[Drawing.Color]::FromArgb($r,$g,$b)
-            # Motion 2 — soft vertical lift (clearer presence, no glow).
-            $lift=[int][Math]::Round(-7.0*$ease)
+            # Motion 2 — mild vertical lift (subtle; logo rock carries presence).
+            $lift=[int][Math]::Round(-3.0*$ease)
             $dots[$i].Top=$script:dotsLayoutTop+$lift
             # Motion 3 — size pulse via cached fonts (no per-tick Font alloc).
             $fi=0
