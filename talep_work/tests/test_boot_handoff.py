@@ -15,6 +15,20 @@ class BootHandoffTests(unittest.TestCase):
         load_at = boot.index('loadSources({initial:true')
         self.assertLess(ready_at, load_at, 'talep-ui-ready must precede loadSources')
 
+    def test_boot_hydrates_session_user_scope_without_chip_click(self):
+        """Header «Sorumlu iller» must load on startup (İlk-18), not only via user chip → DC users."""
+        js = (ROOT / 'app.js').read_text(encoding='utf-8')
+        boot = js[js.index('(async function boot()'):js.index('})();', js.index('(async function boot()'))]
+        self.assertIn('loadUserContext(true)', boot)
+        ready_at = boot.index('signalUiShellReady()')
+        ctx_at = boot.index('loadUserContext(true)')
+        load_at = boot.index('loadSources({initial:true')
+        self.assertLess(ready_at, ctx_at, 'session hydrate after shell ready')
+        self.assertLess(ctx_at, load_at, 'session hydrate must not wait for source load / chip click')
+        self.assertIn("function renderSessionUser()", js)
+        self.assertIn("sessionUserScope", js)
+        self.assertIn("/api/user-context", js)
+
     def test_boot_is_progressive_not_literal_full_load(self):
         js = (ROOT / 'app.js').read_text(encoding='utf-8')
         boot = js[js.index('(async function boot()'):js.index('})();', js.index('(async function boot()'))]
