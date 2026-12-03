@@ -6,7 +6,16 @@
 - Yol: `renderReservation` / `renderManualWorkspace` → `ensureMb51DiscoveryProjection` (soft) → `ensureCommitmentContext` + `refreshCapacityProjection` → `buildContextFromRows` F-010 `discoveryGiven` → grid `given` / `remaining`.
 - Tesis proje satırı otomatik yazılmaz; soft hata workspace’i engellemez (given=0 kalabilir, tanıya uyarılır).
 - Test: `tests.test_daha_once_verilen_ui` (+ mevcut `test_kesif_mb51_remaining`).
-- PR branch: `cursor/daha-once-verilen-ui-ee1c` (timeouts PR #31 ile birleştirilmedi).
+- PR branch: `cursor/daha-once-verilen-ui-ee1c`.
+
+## YEREL-TIMEOUT-001 — 2026-12-02 — Soft health/MONITOR timeout (engine READY)
+
+- Halit / DTK-42: Ctrl+Q dump `talep-e1b0faf77920b309` — sourceAccess OK / engine READY iken MONITOR soft (“Yerel servis yanıt vermedi”) + banner “Bağlantı kontrolü gecikti / Yerel servis yanıtı yavaş”; MB51 INDEX ~336k sırasında ve sonrasında (hafif yük) tekrarlıyor.
+- Üreticiler: `desktop-status.js` → `/api/health` (15s); `app.js` poll → `/api/files?monitor=1` (20s) + soft log; `normalizeServiceError` aynı metin.
+- Kök: monitor stamp-only full `_engine_snapshot` → index **SHA her 30s** (stamp aynı olsa bile) + INDEX GIL; ThreadingHTTPServer var ama poll yolu ağır. `record_security` UNC PANEL_YETKILERI riski.
+- Düzeltme: stamp-match integrity cache (TTL rehash yok); monitor `light=True` engine; security cache 45s; client soft banner gecikmeli / toast yok; health 25s, monitor 45s, getServiceHealth 8s.
+- Release map: `talep-e1b0faf77920b309` = `7eb675d` (#29, **#30 yok**); Latest `talep-b7401cae515d9a4f` = `36db98c` (#30).
+- Test: `test_yerel_servis_timeout` + monitor/ux. PR: #31 `cursor/yerel-servis-timeout-8b99`.
 
 ## DEPO-BIRIM-002 — 2026-12-02 — Kaynak-hedef depo/birim (5100141078)
 

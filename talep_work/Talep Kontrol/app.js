@@ -1713,9 +1713,9 @@ function scheduleSourceUpdateAlerts(items=[]){
   }
 }
 async function pollSourceUpdateStatus(){if(document.hidden||sourceLoadInFlight||sourceForceSyncInFlight)return;const epoch=state.meta.evidenceEpoch||0;try{
-  // monitor only — never refresh=1 (was sync UNC → 20s abort → false salt-okunur).
-  // stampOnly path is local/cache; keep a modest timeout for rare stamp-changed async.
-  const snap=await fetchApiJson('/api/files?monitor=1&ts='+Date.now(),{},20000);
+  // monitor only — never refresh=1 (was sync UNC → abort → false salt-okunur).
+  // stampOnly is light engine (no full SHA); 45s covers brief GIL during INDEX.
+  const snap=await fetchApiJson('/api/files?monitor=1&ts='+Date.now(),{},45000);
   if(epoch!==(state.meta.evidenceEpoch||0))return;
   applyRecordSecurity(snap.recordSecurity);
   const changed=!!snap.sourceAccess?.current && state.meta.loadedSnapshotId!==snap.sourceAccess.snapshotId;
@@ -1729,11 +1729,14 @@ async function pollSourceUpdateStatus(){if(document.hidden||sourceLoadInFlight||
 }catch(e){
   // Poll/health timeout must NEVER invent salt-okunur (Halit: “Yerel servis yanıt vermedi”).
   // Engine usable + sourceAccess OK → soft skip, not false MONITOR timeout every ~60s.
+  // Soft: no toast — Ctrl+Q shows MONITOR soft only.
   if(epoch!==(state.meta.evidenceEpoch||0))return;
   console.warn('Monitor poll:',e);
   const eng=state.meta.dataEngine||{};
   const usable=!!(eng.usable||eng.ready)&&(state.meta.sourceAccess?.current===true);
-  try{logSourceOp('MONITOR',usable?'soft':(e?.name==='AbortError'||/timeout|abort/i.test(String(e.message||e))?'timeout':'error'),usable?('engine usable — '+(e.message||e)):(e.message||e))}catch(_){}
+  const timed=e?.name==='AbortError'||/timeout|abort|zaman aşımı/i.test(String(e.message||e));
+  const softDetail=usable?(timed?'engine usable — poll gecikti (INDEX/GIL); kaynak korunuyor':'engine usable — '+(e.message||e)):(e.message||e);
+  try{logSourceOp('MONITOR',usable?'soft':(timed?'timeout':'error'),softDetail)}catch(_){}
 }}
 
 async function sourceUpdateChoice(choice){const item=sourceUpdateCurrent;if(!item)return;const source=item.source;if(choice==='keep'){$('#sourceUpdateKeep').disabled=true;try{await fetchApiJson('/api/source-update-choice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source,choice:'keep'})},20000);toast(`${sourceUpdateLabel(source)} için eski veriyle devam ediliyor.`,'info');closeSourceUpdateModal();await loadSources({silent:true,forceScan:true})}catch(e){toast('Kaynak tercihi kaydedilemedi: '+e.message,'error')}finally{if($('#sourceUpdateKeep'))$('#sourceUpdateKeep').disabled=false}return}
@@ -4189,7 +4192,8 @@ async function fetchApiJson(url,options={},timeoutMs=4500){
   }finally{clearTimeout(timer)}
 }
 async function getServiceHealth(){
-  try{return await fetchApiJson('/api/health?ts='+Date.now(),{},2500)}catch(_){return null}
+  // 8s: health is local JSON but can lag briefly under INDEX GIL; 2.5s was too aggressive.
+  try{return await fetchApiJson('/api/health?ts='+Date.now(),{},8000)}catch(_){return null}
 }
 async function settingsFallbackSnapshot(){
   const health=await getServiceHealth();

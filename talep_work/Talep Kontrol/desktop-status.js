@@ -11,7 +11,10 @@
   let previous = null;
   let dismissed = false;
   let failCount = 0;
-  const FAIL_LOCK = 3; // transient /api/health blips must not flip UI to offline
+  const FAIL_LOCK = 4; // transient /api/health blips must not flip UI to offline
+  // Soft lag: do not toast / do not flash banner on first delays (INDEX GIL / UNC ACL).
+  const SOFT_BANNER_AFTER = 2;
+  const HEALTH_TIMEOUT_MS = 25000;
   const set = (kind, heading, body, quiet = false) => {
     el.dataset.kind = kind;
     title.textContent = heading;
@@ -27,10 +30,13 @@
     if (typeof window.toast === 'function') window.toast(text, kind, 6500, 'Sistem Durumu');
   };
   async function checkHealth() {
-    if(checking)return;checking=true;
+    if (checking) return;
+    if (document.hidden) return; // background tab — avoid stacking aborts
+    checking = true;
     try {
       const ctrl = new AbortController();
-      const timeout = setTimeout(() => ctrl.abort(), 15000);
+      // Longer than prior 15s: INDEX rebuild / integrity SHA can starve GIL briefly.
+      const timeout = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT_MS);
       let response;
       try { response = await fetch('/api/health?gui=' + Date.now(), {cache:'no-store',signal:ctrl.signal}); }
       finally { clearTimeout(timeout); }
@@ -59,8 +65,11 @@
       failCount += 1;
       if (failCount < FAIL_LOCK) {
         // Soft warn only — do not dispatch connected:false (false salt-okunur).
-        if (previous !== 'offline') {
+        // Do NOT toast on soft lag; banner only after repeated delays.
+        if (previous !== 'offline' && failCount >= SOFT_BANNER_AFTER) {
           set('warning','Bağlantı kontrolü gecikti','Yerel servis yanıtı yavaş. Kaynak erişimi korunuyor; tekrar denenecek.');
+        } else {
+          try { console.warn('Health soft lag:', error); } catch (_) {}
         }
       } else {
         window.dispatchEvent(new CustomEvent('talep-service-access',{detail:{connected:false}}));

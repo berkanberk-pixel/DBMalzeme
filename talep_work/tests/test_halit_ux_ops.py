@@ -79,6 +79,7 @@ class HalitUxOpsTests(unittest.TestCase):
         desk = (ROOT / 'desktop-status.js').read_text(encoding='utf-8')
         self.assertIn('FAIL_LOCK', desk)
         self.assertIn('failCount < FAIL_LOCK', desk)
+        self.assertIn('SOFT_BANNER_AFTER', desk)
 
     def test_theme_help_explains_visual_only(self):
         helpj = (ROOT / 'help-content.json').read_text(encoding='utf-8')
