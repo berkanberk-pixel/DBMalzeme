@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "description": "Default UNC path set for weekly Talep Kontrol / DBMalzeme data backup. Halit must confirm any path marked needs_halit_confirm before first production run.",
+  "repo": "berkanberk-pixel/DBMalzeme",
+  "release_tag_prefix": "data-backup-",
+  "retention_weeks": 8,
+  "max_asset_bytes": 1900000000,
+  "config_json_relative": "talep_work/Talep Kontrol/config.json",
+  "exclude_name_globs": [
+    "*secret*",
+    "*secrets*",
+    "*credential*",
+    "*password*",
+    "*.pem",
+    "*.pfx",
+    "*.p12",
+    "*GH_TOKEN*",
+    "*GITHUB_TOKEN*",
+    "*pat*.txt",
+    "local_secrets*",
+    "dpapi*",
+    "*.key"
+  ],
+  "exclude_relative_prefixes": [
+    "9-Uygulama/Aktif",
+    "9-Uygulama\\Aktif",
+    "9-TestSAP",
+    "9-TestSAP\\"
+  ],
+  "roots": [
+    {
+      "id": "0-Database",
+      "enabled": true,
+      "needs_halit_confirm": false,
+      "from_config": "shared_record_root",
+      "asset_name": "0-Database.zip",
+      "notes": "Merkezi KAYNAK_VERILERI + KAYNAK_INDEKS + KAYIT (COMMITTED/STAGING). Ortak yazılabilir SQLite yok."
+    },
+    {
+      "id": "app-sources-1-6",
+      "enabled": true,
+      "needs_halit_confirm": true,
+      "from_config": "external_root",
+      "child_folders": [
+        "1-ZMM048",
+        "2-MB51",
+        "3-MB52",
+        "4-Keşifler",
+        "5-Tanımlar",
+        "6-ZMM098"
+      ],
+      "asset_name": "8-Talep-Kontrol-kaynaklar.zip",
+      "notes": "8-Talep Kontrol altındaki uygulama kaynak klasörleri. Boş/yok klasörler atlanır. Halit: canlı UNC adları ve hangilerinin yedekleneceğini onaylasın."
+    },
+    {
+      "id": "parent-sap-sources",
+      "enabled": false,
+      "needs_halit_confirm": true,
+      "from_config": "corporate_document_root",
+      "child_folders": [
+        "2-MB51",
+        "3-MB52",
+        "5-ZMM98",
+        "7-ZMM048"
+      ],
+      "asset_name": "1-Ortak-Dokuman-SAP.zip",
+      "notes": "Üst ortak alan SAP klasörleri — büyük olabilir; varsayılan kapalı. Halit onayı olmadan açmayın."
+    },
+    {
+      "id": "panel-yetkileri",
+      "enabled": true,
+      "needs_halit_confirm": true,
+      "from_config": "external_root",
+      "child_folders": [
+        "9-Uygulama\\Panel-Yetkileri"
+      ],
+      "asset_name": "Panel-Yetkileri.zip",
+      "notes": "PANEL_YETKILERI.json vb. Politika dosyası; jeton/şifre içermemelidir. Halit onaylasın."
+    }
+  ]
+}

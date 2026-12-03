@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## OPS-BACKUP-001 — 2026-12-03 — Haftalık GitHub veri yedeği (Release asset)
+
+- Halit / DTK-52: Tüm Talep Kontrol / DBMalzeme verisinin haftada bir GitHub’a yedeklenmesi.
+- Tercih: UNC-centric ops; büyük veri git history’ye yazılmaz; Aktif paketleri ayrı `aktif-*`.
+- Ekleme: `tools/data_backup/` (`Backup-TalepDataToGitHub.ps1`, `Register-WeeklyBackupTask.ps1`, `paths.default.json`) + `docs/data-backup/OPS_RUNBOOK.md`.
+- Tag: `data-backup-YYYYMMDD`; secret/PAT/`9-Uygulama\Aktif` hariç; `api.github.com` engeli için PackageOnly → UploadOnly.
+- Path set’te `needs_halit_confirm` kökler var — canlı UNC listesi Halit onayı ister.
+- Uygulama kodu / iş kuralı değişmedi. PR merge yok (açık bırakılır).
+- PR branch: `cursor/haftalik-github-yedek-7dcb`.
+
 ## REF-TEDAS-002 — 2026-12-03 — Teknik Referanslar uygulama içi panel
 
 - Halit / DTK-50: Yardım → Teknik Referanslar kartları harici tarayıcı yerine **uygulama içi** açılmalı; UI Talep Kontrol chrome ile uyumlu.
