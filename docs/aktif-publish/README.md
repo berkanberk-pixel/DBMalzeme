@@ -27,7 +27,8 @@ runner veya dosya sunucusundaki çekme betiği ile yapılır.
 mevcut package-update / banner yolunu kullanır.
 
 **Zamanlanmış betik (alternatif):** Domain’e bağlı, hem GitHub hem UNC gören bir Windows
-makinede (repo klonu veya scripts kopyası):
+makinede (repo klonu veya scripts kopyası). Seçim: GitHub **Latest** `aktif-talep-*`
+(yoksa newest `published_at`); token yolu aynı kalır (`GH_TOKEN` / `-GitHubToken`).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\aktif_publish\Sync-AktifFromGitHub.ps1 -PruneOldPackages
