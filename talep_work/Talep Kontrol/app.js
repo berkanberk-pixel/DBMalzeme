@@ -4747,8 +4747,13 @@ function renderAktifGithubPull(gh, compare){
   const reason=cmp?.reason||'';
   if($('#dcAktifGhPreferred'))$('#dcAktifGhPreferred').textContent=preferred;
   if($('#dcAktifGhReason'))$('#dcAktifGhReason').textContent=reason||(st.lastMessage?String(st.lastMessage).slice(0,80):'—');
-  if($('#dcAktifGhRelease'))$('#dcAktifGhRelease').textContent=cmp?.github?.releaseId||st.lastSyncedReleaseId||'—';
-  if($('#dcAktifGhPublished'))$('#dcAktifGhPublished').textContent=cmp?.github?.publishedAt?dcFormatTime(cmp.github.publishedAt):(st.lastCompareUtc?dcFormatTime(st.lastCompareUtc):'—');
+  // Live compare wins; do not show lastSyncedReleaseId as if it were current GitHub Latest.
+  if($('#dcAktifGhRelease')){
+    const liveGh=cmp?.github?.releaseId||'';
+    const staleHint=!liveGh && st.lastSyncedReleaseId?('son çekim '+st.lastSyncedReleaseId):'';
+    $('#dcAktifGhRelease').textContent=liveGh||(staleHint||'—');
+  }
+  if($('#dcAktifGhPublished'))$('#dcAktifGhPublished').textContent=cmp?.github?.publishedAt?dcFormatTime(cmp.github.publishedAt):(cmp? '—' :(st.lastCompareUtc?dcFormatTime(st.lastCompareUtc):'—'));
   if($('#dcAktifGhDetail')){
     const u=cmp?.unc||{};
     const g=cmp?.github||{};
@@ -4763,7 +4768,9 @@ function renderAktifGithubPull(gh, compare){
       'karar       : '+(cmp?.preferred||st.lastPreferred||'—')+' ('+(cmp?.reason||'—')+')',
       'mesaj       : '+(cmp?.message||st.lastMessage||'—'),
       'UNC yazıldı : '+(cmp?.synced?'evet':'hayır'),
+      'yerel not   : Ağ > yerel ise «Uygulama güncellemeleri kontrol et» → UNC→yerel (AUTO_BASLAT); «Kontrol et/çek» yalnız GitHub→UNC.',
     ];
+    if(!g.releaseId && st.lastSyncedReleaseId)lines.push('eski çekim  : '+st.lastSyncedReleaseId+' (canlı GitHub Latest değil)');
     $('#dcAktifGhDetail').textContent=lines.join('\n');
   }
 }
@@ -4980,8 +4987,14 @@ async function runUygulamaGuncellemeKontrol(){
     const tone=data.status==='guncel'?'info':(data.status==='hata'?'error':'warn');
     toast(data.statusTr||data.message||'Kontrol tamamlandı.',tone,9000,'Güncelleme durumu');
     if(data.canApply){
-      // Same apply surface as banner / launcher path.
+      // UNC→yerel (or GH→UNC→yerel): same apply surface as banner / launcher / AUTO_BASLAT.
       openPackageUpdatePanel(data.packageUpdate||null);
+      const applyBtn=$('#dcUygulamaGuncellemeApplyBtn');
+      if(applyBtn){
+        applyBtn.disabled=false;
+        applyBtn.classList.remove('btn-ghost');
+        applyBtn.classList.add('btn-primary');
+      }
     }
     return data;
   }catch(e){

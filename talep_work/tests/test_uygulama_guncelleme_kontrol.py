@@ -183,6 +183,78 @@ class UygulamaGuncellemeKontrolTests(unittest.TestCase):
             # Prefer newer GitHub — must not leave old UNC-only as the applied source.
             self.assertNotEqual(out['preferred'], 'unc')
 
+    def test_unc_newer_than_local_applies_unc_to_local_not_github_write(self):
+        """Screenshot case: yerel adee… < ağ a5a…; GH cbc… eski → UNC→yerel, GitHub yazma yok."""
+        import server as srv
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            aktif, _digest = self._aktif_tree(
+                base, 'talep-a5a259aabbccdd01', '2026-12-04T10:00:00+00:00',
+                b'PK\x03\x04unc-a5a-zip-bytes-for-local',
+            )
+            app = base / 'install'
+            app.mkdir()
+            (app / 'config.json').write_text(json.dumps({
+                'product_name': 'Talep Kontrol',
+                'release_id': 'talep-adee35d0oldlocal',
+                'build': 't',
+                'update_share': str(aktif),
+                'auto_install_updates': True,
+            }), encoding='utf-8')
+            userdata = base / 'TalepKontrol'
+            (userdata / 'Guncelleme').mkdir(parents=True)
+            (userdata / 'Guncelleme' / 'son_kurulum.json').write_text(
+                json.dumps({
+                    'release_id': 'talep-adee35d0oldlocal',
+                    'sha256': 'cc' * 32,
+                }),
+                encoding='utf-8',
+            )
+            gap.save_profile(
+                {
+                    'repo': 'berkanberk-pixel/DBMalzeme',
+                    'lastSyncedReleaseId': 'talep-cbc75bb0stale01',
+                    'lastPreferred': 'unc',
+                },
+                root=userdata,
+                token='ghp_demoUNC3',
+            )
+            older_gh = gap._candidate(
+                source='github',
+                release_id='talep-cbc75bb0stale01',
+                sha256='dd' * 32,
+                published_at='2026-12-01T00:00:00+00:00',
+                tag='aktif-talep-cbc75bb0stale01',
+                reachable=True,
+                extra={
+                    'manifestAssetUrl': 'https://example.test/manifest',
+                    'zipAssetUrl': 'https://example.test/zip',
+                },
+            )
+            with mock.patch.object(srv, 'APP_DIR', app), \
+                 mock.patch.object(srv, 'CONFIG_PATH', app / 'config.json'), \
+                 mock.patch.object(srv, 'RELEASE_ID', 'talep-adee35d0oldlocal'), \
+                 mock.patch.object(srv, 'APP_BUILD', 't'), \
+                 mock.patch.dict('os.environ', {'LOCALAPPDATA': str(base)}, clear=False), \
+                 mock.patch.object(srv, 'aktif_admin_allowed', return_value=True), \
+                 mock.patch.object(gap, 'userdata_root', return_value=userdata), \
+                 mock.patch.object(gap, 'fetch_latest_aktif_release', return_value=older_gh), \
+                 mock.patch.object(gap, 'check_and_sync') as sync_mock:
+                out = srv.uygulama_guncelleme_kontrol(apply_github_if_newer=True)
+
+            sync_mock.assert_not_called()
+            self.assertFalse(out['synced'])
+            self.assertEqual(out['preferred'], 'unc')
+            self.assertEqual(out['status'], 'unc_yerel_yeni')
+            self.assertTrue(out['canApply'])
+            self.assertIn('UNC→yerel', out['statusTr'])
+            self.assertIn('talep-a5a259aabbccdd01', out['uncReleaseId'])
+            self.assertEqual(out['packageUpdate']['reason'], 'guncelleme_hazir')
+            # Live GH from compare, not stale lastSynced alone as the only truth.
+            self.assertEqual(out['githubReleaseId'], 'talep-cbc75bb0stale01')
+            remote = json.loads((aktif / 'manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual(remote['release_id'], 'talep-a5a259aabbccdd01')
+
     def test_denied_without_admin(self):
         import server as srv
         with mock.patch.object(srv, 'aktif_admin_allowed', return_value=False):

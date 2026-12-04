@@ -2436,9 +2436,24 @@ def uygulama_guncelleme_kontrol(*, apply_github_if_newer: bool = True, dry_run: 
             f'GitHub daha yeniydi; UNC’ye çekildi ({unc_rel or gh_rel}). '
             'Yerel kurulum hazır — «Güncelle & yeniden başlat» veya kapatıp AUTO_BASLAT.'
         )
+    elif can_apply and (
+        preferred in ('unc', 'yalniz_unc', 'equal')
+        or apply_source == 'unc'
+        or (not gh_side.get('reachable') and bool(unc_rel))
+    ):
+        # Halit: «Kontrol et/çek» yalnız GitHub→UNC; ağ > yerel iken UNC→yerel şart.
+        status = 'unc_yerel_yeni'
+        status_tr = (
+            f'Ağ Aktif yerelden yeni ({unc_rel}'
+            + (f'; yerel {local_rel}' if local_rel else '')
+            + '). GitHub→UNC yazılmadı (UNC tercih/eşit veya GH eski). '
+            'UNC→yerel kurulum hazır — «Güncelle & yeniden başlat» veya kapatıp AUTO_BASLAT.'
+        )
+        if github_soft_note:
+            status_tr += ' ' + github_soft_note
     elif can_apply:
         status = 'yeni_paket'
-        src = 'GitHub→UNC' if synced else ('UNC Aktif' if preferred in ('unc', 'equal', None, 'yalniz_unc') or apply_source == 'unc' else 'Aktif')
+        src = 'GitHub→UNC' if synced else 'Aktif'
         if preferred == 'github' and not synced and gh_side.get('reachable'):
             src = 'GitHub (UNC’ye yazılamadı; ağ paketi yine de yeni)'
         status_tr = (
