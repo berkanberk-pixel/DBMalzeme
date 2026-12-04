@@ -69,6 +69,24 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('function Update-SplashBrandRock', ps1)
         self.assertIn('RotateTransform', ps1)
         self.assertIn('brandMaster', ps1)
+        # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object),
+        # not a stringified "[Drawing.Imaging.PixelFormat]::Format32bppArgb".
+        self.assertIn(
+            'New-Object Drawing.Bitmap($loaded.Width,$loaded.Height,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)',
+            ps1,
+        )
+        self.assertIn(
+            'New-Object Drawing.Bitmap($w,$h,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)',
+            ps1,
+        )
+        self.assertNotIn(
+            'New-Object Drawing.Bitmap $loaded.Width,$loaded.Height,[Drawing.Imaging.PixelFormat]::Format32bppArgb',
+            ps1,
+        )
+        self.assertNotIn(
+            'New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb',
+            ps1,
+        )
         # Code drives rock from static banner; GIF is fallback/packaged asset only.
         brand = ROOT / 'assets' / 'brand'
         self.assertTrue((brand / 'talep-kontrol-banner.png').is_file())

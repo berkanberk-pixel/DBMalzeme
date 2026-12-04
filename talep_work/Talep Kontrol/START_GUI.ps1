@@ -455,7 +455,7 @@ try {
         $script:brandStream=New-Object IO.MemoryStream(,$b)
         $loaded=[Drawing.Image]::FromStream($script:brandStream)
         # Freeze first frame if a multi-frame GIF was the only available source.
-        $script:brandMaster=New-Object Drawing.Bitmap $loaded.Width,$loaded.Height,[Drawing.Imaging.PixelFormat]::Format32bppArgb
+        $script:brandMaster=New-Object Drawing.Bitmap($loaded.Width,$loaded.Height,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $gMaster=[Drawing.Graphics]::FromImage($script:brandMaster)
         try {
             $gMaster.Clear([Drawing.Color]::Transparent)
@@ -476,7 +476,7 @@ try {
                 }
                 try { $script:brandRockBitmap.Dispose() } catch {}
             }
-            $script:brandRockBitmap=New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb
+            $script:brandRockBitmap=New-Object Drawing.Bitmap($w,$h,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
             $brand.Image=$script:brandRockBitmap
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
