@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## SPLASH-LOGO-003 — 2026-12-04 — Splash logo rock prominent (smoothed)
+
+- Halit / DTK-59: Soft ±2.6° / 3.4s (SPLASH-LOGO-002 / #43) final istenmiyor; ilk paylaşılan **belirgin** rock (±5.5°, ~2.9–3.2s) geri gelsin ama akıcı kalsın.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `Update-SplashBrandRock`.
+- Parametre: period `3.4→3.0s`; açı `±2.6°→±5.5°`; sway `3.5→10.0px` float `TranslateTransform` (Left jitter yok); wave saf `sin` (3. harmonic yok); pad `0.94→0.90`. Timer 40ms.
+- PixelFormat (#42 / SPLASH-PF-001) parenthesized `New-Object … Format32bppArgb` korunur.
+- Noktalar (SPLASH-DOTS-001) aynı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (yeni sabitler + enum kilidi).
+- PR branch: `cursor/splash-logo-rock-prominent-5863` (merge yok).
+
 ## AKTIF-SYNC-001 — 2026-12-04 — Sync-AktifFromGitHub Latest seçimi
 
 - Halit / DTK-58: Ops `Sync-AktifFromGitHub.ps1` `aktif-talep-cbc75bb5c4893c9f` seçti; GitHub Latest `aktif-talep-0843406c36951923` idi.

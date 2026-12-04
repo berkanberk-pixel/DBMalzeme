@@ -70,13 +70,13 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('function Update-SplashBrandRock', ps1)
         self.assertIn('RotateTransform', rock)
         self.assertIn('brandMaster', ps1)
-        # Subtle older-feel rock (not the aggressive ±5.5° / 10px rewrite).
-        self.assertIn('$period=3.4', rock)
-        self.assertIn('$angle=2.6*$wave', rock)
-        self.assertIn('$swayX=3.5*$wave', rock)
+        # Prominent ±5.5° feel, smoothed: pure sin + TranslateTransform float (not soft ±2.6°/3.4s).
+        self.assertIn('$period=3.0', rock)
+        self.assertIn('$angle=5.5*$wave', rock)
+        self.assertIn('$swayX=10.0*$wave', rock)
         self.assertIn('$wave=[Math]::Sin($phase)', rock)
-        self.assertNotIn('5.5*$wave', rock)
-        self.assertNotIn('10.0*$wave', rock)
+        self.assertNotIn('$period=3.4', rock)
+        self.assertNotIn('2.6*$wave', rock)
         self.assertNotIn('Sin(3.0*$phase)', rock)
         # Sway lives in TranslateTransform (float); panel Left stays layout-stable.
         self.assertIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
