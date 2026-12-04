@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## SPLASH-STYLE-001 — 2026-12-04 — Splash multi-axis + random HTML opening styles
+
+- Halit / DTK-61: Logo hareketi HTML modeldeki gibi **çok eksenli / derin** (tek eksen rock değil); `Talep_Kontrol_20_Acilis_Modeli.html` içindeki 20 açılış stilinden her açılışta **random** biri.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `splashOpeningStyles` + `Get-SplashProjectedPoint` + `Add-SplashStyleAccent` + `Update-SplashBrandRock`.
+- Logo: yaw/pitch/roll + perspektif şerit `DrawImage` (CSS `rotateY/X/Z` hissi; GDI+). Stil aksanları hafif cyan/azure çizimler (tam Canvas port değil).
+- Random: `$script:splashOpeningStyles | Get-Random` bir kez / launch; log `Splash opening style: <id>`.
+- PixelFormat (#42 / SPLASH-PF-001) parenthesized `New-Object … Format32bppArgb` korunur. Noktalar (SPLASH-DOTS-001) aynı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (20 stil + multi-axis + enum kilidi).
+- PR branch: `cursor/splash-multi-axis-styles-055f` (merge yok).
+
 ## UPD-CHECK-001 — 2026-12-04 — Uygulama güncellemeleri kontrol et (UNC+GitHub)
 
 - Halit / DTK-60: Veri Merkezi → Aktif Paket içinde açık «Uygulama güncellemeleri kontrol et» düğmesi.
