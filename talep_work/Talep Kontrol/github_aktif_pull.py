@@ -364,6 +364,41 @@ def _http_json(url: str, *, headers: dict, timeout: float = 45.0) -> Any:
         return json.loads(raw.decode('utf-8'))
 
 
+def is_dns_or_name_resolution_error(exc_or_text) -> bool:
+    """True for Windows DNS 11001 / getaddrinfo failures (soft: still use UNC)."""
+    text = str(exc_or_text or '')
+    low = text.casefold()
+    markers = (
+        '11001',
+        'getaddrinfo',
+        'name or service not known',
+        'nodename nor servname',
+        'temporary failure in name resolution',
+        'gaierror',
+        'failed to resolve',
+        'nameresolutionfailure',
+        'no such host is known',
+        'dns',
+    )
+    if any(m in low for m in markers):
+        # Avoid treating HTTP 4xx bodies that casually mention "dns" — require host/resolve context
+        # except for the hard WinError / gaierror codes above.
+        if '11001' in low or 'getaddrinfo' in low or 'gaierror' in low or 'no such host' in low:
+            return True
+        if 'resolve' in low or 'name resolution' in low or 'nodename' in low:
+            return True
+        if 'dns' in low and ('fail' in low or 'error' in low or 'eriş' in low or 'unreachable' in low):
+            return True
+    win = getattr(exc_or_text, 'winerror', None)
+    if win == 11001:
+        return True
+    errno = getattr(exc_or_text, 'errno', None)
+    # EAI_NONAME / common POSIX name errors
+    if errno in (8, -2, -3, 11001):
+        return True
+    return False
+
+
 def _download_asset(url: str, dest: Path, *, token: str, timeout: float = 300.0) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name('.' + dest.name + '.' + uuid.uuid4().hex + '.tmp')
@@ -396,7 +431,10 @@ def fetch_latest_aktif_release(
             body = ''
         return _candidate(source='github', error=f'HTTP {exc.code}: {body or exc.reason}')
     except Exception as exc:
-        return _candidate(source='github', error=str(exc))
+        err = str(exc)
+        if is_dns_or_name_resolution_error(exc) or is_dns_or_name_resolution_error(err):
+            err = f'DNS/ad çözümleme başarısız (11001): {err}'
+        return _candidate(source='github', error=err)
 
     if not isinstance(releases, list):
         return _candidate(source='github', error='Release listesi beklenen biçimde değil.')

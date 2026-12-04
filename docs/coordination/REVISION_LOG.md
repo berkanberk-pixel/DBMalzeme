@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## UPD-CHECK-001 — 2026-12-04 — Uygulama güncellemeleri kontrol et (UNC+GitHub)
+
+- Halit / DTK-60: Veri Merkezi → Aktif Paket içinde açık «Uygulama güncellemeleri kontrol et» düğmesi.
+- Yer: `index.html` / `app.js` (Aktif Paket, GitHub jeton kartının üstünde); `server.uygulama_guncelleme_kontrol`; `github_aktif_pull.is_dns_or_name_resolution_error`.
+- Davranış: UNC `Aktif/manifest.json` ↔ yerel `son_kurulum` **ve** GitHub Latest `aktif-*`. Daha yeni kaynak (published_utc / sha / release_id) tercih; GitHub yeniyse UNC’ye çek → mevcut package-update / «Güncelle & yeniden başlat» / AUTO_BASLAT. DNS 11001 soft: UNC↔yerel sürer. Mevcut «Kontrol et / çek» korunur. Ayrı Yönetim menüsü / yeni sunucu yok.
+- Test: `tests/test_uygulama_guncelleme_kontrol.py` (UI route, DNS soft+UNC yeni, GitHub yeni→çek, admin gate).
+- PR branch: `cursor/uygulama-guncelleme-kontrol-011d` (merge yok).
+
 ## SPLASH-LOGO-003 — 2026-12-04 — Splash logo rock prominent (smoothed)
 
 - Halit / DTK-59: Soft ±2.6° / 3.4s (SPLASH-LOGO-002 / #43) final istenmiyor; ilk paylaşılan **belirgin** rock (±5.5°, ~2.9–3.2s) geri gelsin ama akıcı kalsın.

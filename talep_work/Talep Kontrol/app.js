@@ -4631,7 +4631,7 @@ function syncAktifAdminTabVisibility(){
 function setDcTab(tab){$$('.dc-tab').forEach(b=>b.classList.toggle('active',b.dataset.dcTab===tab));$$('.dc-pane').forEach(p=>p.classList.remove('active'));const pane=$('#dc'+tab.charAt(0).toUpperCase()+tab.slice(1)+'Pane');if(pane)pane.classList.add('active');if(tab==='users'){loadUserContext(true);loadUserResponsibilities(true);loadUserAudit(true)}if(tab==='dataPrep')loadDataPrep(true);if(tab==='httpApi')loadHttpApiPane(true);if(tab==='aktifAdmin')loadAktifAdminPane(false);if(tab==='hermesAi')loadHermesAiPane();loadDataCenter()}
 let dcLoadGeneration=0;
 let httpApiDraft={entries:[]};
-let aktifAdminState={data:null};
+let aktifAdminState={data:null,compare:null,updateCheck:null};
 let hermesAiState={data:null};
 async function loadHttpApiPane(force){
   const status=$('#dcHttpApiStatus');
@@ -4917,6 +4917,89 @@ async function pullAktifFromGithub(force){
   }catch(e){toast('GitHub çekme: '+e.message,'error',8000)}
   finally{if(btn)btn.disabled=false}
 }
+function formatUygulamaGuncellemeDetail(data){
+  if(!data)return 'Durum alınamadı.';
+  const upd=data.packageUpdate||{};
+  const cmp=data.compare||{};
+  const u=cmp.unc||{};
+  const g=cmp.github||{};
+  const lines=[
+    'Durum TR   : '+(data.statusTr||data.message||'—'),
+    'Kod        : '+(data.status||'—'),
+    'Yerel      : '+(data.localReleaseId||upd.localReleaseId||'—'),
+    'UNC Aktif  : '+(data.uncReleaseId||u.releaseId||upd.remoteReleaseId||'—')+(u.sha256?('  sha '+String(u.sha256).slice(0,16)+'…'):''),
+    'GitHub     : '+(data.githubReleaseId||g.releaseId||'—')+(g.publishedAt?('  '+g.publishedAt):'')+(g.error?('  ERR '+g.error):''),
+    'Tercih     : '+(data.preferred||cmp.preferred||'—')+' / apply='+(data.applySource||cmp.applySource||'—'),
+    'DNS soft   : '+(data.githubDnsFailed?'evet (UNC sürdü)':'hayır'),
+    'UNC yazıldı: '+(data.synced?'evet':'hayır'),
+    'Uygulanabilir: '+(data.canApply?'evet — Güncelle & yeniden başlat / AUTO_BASLAT':'hayır'),
+  ];
+  if(data.githubSoftNote)lines.push('Not        : '+data.githubSoftNote);
+  if(data.syncMessage)lines.push('Sync       : '+data.syncMessage);
+  if(upd.packagePath)lines.push('ZIP yolu   : '+upd.packagePath);
+  if(upd.error)lines.push('Paket hata : '+upd.error);
+  if(data.canApply)lines.push('Not         : Canlı dosya swap yok; launcher ile aynı yol (shutdown → otomatik_guncelleyici → AUTO_BASLAT).');
+  return lines.join('\n');
+}
+function renderUygulamaGuncellemeKontrol(data){
+  aktifAdminState.updateCheck=data||null;
+  const statusEl=$('#dcUygulamaGuncellemeStatus');
+  const detailEl=$('#dcUygulamaGuncellemeDetail');
+  const applyBtn=$('#dcUygulamaGuncellemeApplyBtn');
+  if(statusEl){
+    const tone=data?.status==='guncel'?'muted':(data?.status==='hata'?'decision-save-status bad':'muted');
+    statusEl.className=tone;
+    statusEl.textContent=data?.statusTr||data?.message||'Henüz kontrol edilmedi.';
+  }
+  if(detailEl)detailEl.textContent=formatUygulamaGuncellemeDetail(data);
+  if(applyBtn){
+    applyBtn.disabled=!data?.canApply || packageUpdateState.applying;
+    applyBtn.title=data?.canApply
+      ?'Kurulumu uygular ve uygulamayı yeniden başlatır (launcher yolu)'
+      :'Önce kontrol edin; uygulanabilir yeni paket yok';
+  }
+  if(data?.packageUpdate)packageUpdateState.status=data.packageUpdate;
+  if(data?.compare){
+    aktifAdminState.compare=data.compare;
+    if(aktifAdminState.data)renderAktifGithubPull(aktifAdminState.data.githubPull||data, data.compare);
+  }
+}
+async function runUygulamaGuncellemeKontrol(){
+  const btn=$('#dcUygulamaGuncellemeKontrolBtn');
+  if(btn)btn.disabled=true;
+  const statusEl=$('#dcUygulamaGuncellemeStatus');
+  if(statusEl){statusEl.className='muted';statusEl.textContent='UNC + GitHub kontrol ediliyor…'}
+  try{
+    toast('Uygulama güncellemeleri kontrol ediliyor (UNC + GitHub)…','info',4500);
+    const data=await fetchApiJson('/api/data-center/aktif-admin/uygulama-guncelleme-kontrol',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({applyGithubIfNewer:true})
+    },300000);
+    renderUygulamaGuncellemeKontrol(data);
+    try{await loadAktifAdminPane(false)}catch(_e){}
+    const tone=data.status==='guncel'?'info':(data.status==='hata'?'error':'warn');
+    toast(data.statusTr||data.message||'Kontrol tamamlandı.',tone,9000,'Güncelleme durumu');
+    if(data.canApply){
+      // Same apply surface as banner / launcher path.
+      openPackageUpdatePanel(data.packageUpdate||null);
+    }
+    return data;
+  }catch(e){
+    if(statusEl){statusEl.className='decision-save-status bad';statusEl.textContent='Kontrol hatası: '+(e.message||e)}
+    toast('Güncelleme kontrolü: '+(e.message||e),'error',8000);
+    return null;
+  }finally{if(btn)btn.disabled=false}
+}
+async function applyUygulamaGuncellemeFromPanel(){
+  const data=aktifAdminState.updateCheck;
+  if(!data?.canApply){
+    toast('Uygulanacak paket yok. Önce «Uygulama güncellemeleri kontrol et».','warn',7000);
+    return;
+  }
+  if(data.packageUpdate)packageUpdateState.status=data.packageUpdate;
+  openPackageUpdatePanel(data.packageUpdate);
+  await applyPackageUpdateAndRelaunch();
+}
 function renderHermesAiPane(data){
   const st=data||hermesAiState.data||{};
   if($('#dcHermesEnabled'))$('#dcHermesEnabled').value=st.enabled?'true':'false';
@@ -5114,6 +5197,8 @@ function initEvents(){
   if($('#dcAktifGhCompareBtn'))$('#dcAktifGhCompareBtn').onclick=()=>compareAktifGithub();
   if($('#dcAktifGhPullBtn'))$('#dcAktifGhPullBtn').onclick=()=>pullAktifFromGithub(false);
   if($('#dcAktifGhForceBtn'))$('#dcAktifGhForceBtn').onclick=()=>pullAktifFromGithub(true);
+  if($('#dcUygulamaGuncellemeKontrolBtn'))$('#dcUygulamaGuncellemeKontrolBtn').onclick=()=>runUygulamaGuncellemeKontrol();
+  if($('#dcUygulamaGuncellemeApplyBtn'))$('#dcUygulamaGuncellemeApplyBtn').onclick=()=>applyUygulamaGuncellemeFromPanel();
   if($('#dcHermesRefreshBtn'))$('#dcHermesRefreshBtn').onclick=()=>loadHermesAiPane();
   if($('#dcHermesTestBtn'))$('#dcHermesTestBtn').onclick=()=>testHermesAiConnection();
   if($('#dcHermesSaveBtn'))$('#dcHermesSaveBtn').onclick=async()=>{try{await saveHermesAiPane()}catch(e){toast('Hermes kayıt hatası: '+e.message,'error',7000)}};
