@@ -7,9 +7,14 @@
   GitHub and \\cedas.com\...\9-Uygulama\Aktif. Cloud-hosted runners cannot
   reach that UNC; this is the pull agent.
 
-  Expected release tag prefix: aktif-
+  Expected release tag prefix: aktif-talep-
   Expected assets: manifest.json and TalepKontrol.zip
   (optional asset name: Paketler_<release>_TalepKontrol.zip)
+
+  Selection order:
+    1) GET /releases/latest when tag matches aktif-talep-* (GitHub Latest flag)
+    2) newest published_at among non-draft aktif-talep-* releases
+       (non-prerelease preferred)
 
 .PARAMETER Repo
   owner/name (default berkanberk-pixel/DBMalzeme)
@@ -31,6 +36,20 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Turkish console messages: prefer UTF-8 so İ/ş/ğ etc. are not mojibake.
+try {
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+    }
+    else {
+        $utf8 = [System.Text.Encoding]::UTF8
+        [Console]::OutputEncoding = $utf8
+        $OutputEncoding = $utf8
+        try { chcp 65001 > $null } catch { }
+    }
+}
+catch { }
+
 function Get-AuthHeaders {
     param([string]$Token)
     $headers = @{
@@ -44,18 +63,81 @@ function Get-AuthHeaders {
     return $headers
 }
 
+function Test-AktifTalepTag {
+    param([string]$TagName)
+    return (-not [string]::IsNullOrWhiteSpace($TagName)) -and ($TagName -like "aktif-talep-*")
+}
+
+function Get-PublishedAtDate {
+    param($Release)
+    $raw = [string]$Release.published_at
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        $raw = [string]$Release.created_at
+    }
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        return [datetime]::MinValue
+    }
+    return [datetime]::Parse($raw, [System.Globalization.CultureInfo]::InvariantCulture,
+        [System.Globalization.DateTimeStyles]::RoundtripKind)
+}
+
+function Select-AktifRelease {
+    param(
+        [string]$RepoName,
+        [hashtable]$Headers
+    )
+
+    # 1) Prefer GitHub's Latest release when it is an Aktif talep package.
+    $latestUri = "https://api.github.com/repos/$RepoName/releases/latest"
+    Write-Host "Latest endpoint: $latestUri"
+    try {
+        $latest = Invoke-RestMethod -Uri $latestUri -Headers $Headers -Method Get
+        if ($latest -and -not $latest.draft -and -not $latest.prerelease -and (Test-AktifTalepTag $latest.tag_name)) {
+            Write-Host "GitHub Latest eşleşti: $($latest.tag_name)"
+            return $latest
+        }
+        if ($latest) {
+            Write-Host "GitHub Latest aktif-talep-* değil ($($latest.tag_name)); listeye düşülüyor."
+        }
+    }
+    catch {
+        Write-Host "Latest endpoint alınamadı; liste + published_at kullanılacak. ($($_.Exception.Message))"
+    }
+
+    # 2) Fallback: newest published_at among non-draft aktif-talep-* (prefer non-prerelease).
+    $listUri = "https://api.github.com/repos/$RepoName/releases?per_page=30"
+    Write-Host "Release listesi: $listUri"
+    $releases = @(Invoke-RestMethod -Uri $listUri -Headers $Headers -Method Get)
+    $candidates = @(
+        $releases |
+            Where-Object { -not $_.draft -and (Test-AktifTalepTag $_.tag_name) }
+    )
+    if ($candidates.Count -eq 0) {
+        return $null
+    }
+
+    $stable = @($candidates | Where-Object { -not $_.prerelease })
+    if ($stable.Count -gt 0) {
+        $candidates = $stable
+    }
+
+    $sorted = @(
+        $candidates | Sort-Object -Property @{ Expression = { Get-PublishedAtDate $_ } } -Descending
+    )
+    $picked = $sorted[0]
+    Write-Host "Liste yedeği (published_at): $($picked.tag_name)"
+    return $picked
+}
+
 if ([string]::IsNullOrWhiteSpace($GitHubToken)) {
     if ($env:GITHUB_TOKEN) { $GitHubToken = $env:GITHUB_TOKEN }
     elseif ($env:GH_TOKEN) { $GitHubToken = $env:GH_TOKEN }
 }
 
 $headers = Get-AuthHeaders -Token $GitHubToken
-$api = "https://api.github.com/repos/$Repo/releases?per_page=20"
-Write-Host "Release listesi: $api"
-$releases = Invoke-RestMethod -Uri $api -Headers $headers -Method Get
-$aktif = $releases | Where-Object { $_.tag_name -like "aktif-*" -and -not $_.draft } | Select-Object -First 1
+$aktif = Select-AktifRelease -RepoName $Repo -Headers $headers
 if (-not $aktif) {
-    throw "aktif-* etiketiyle yayınlanmış Release bulunamadı ($Repo)."
+    throw "aktif-talep-* etiketiyle yayınlanmış Release bulunamadı ($Repo)."
 }
 
 $tag = [string]$aktif.tag_name

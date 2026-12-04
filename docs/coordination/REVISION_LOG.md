@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## AKTIF-SYNC-001 — 2026-12-04 — Sync-AktifFromGitHub Latest seçimi
+
+- Halit / DTK-58: Ops `Sync-AktifFromGitHub.ps1` `aktif-talep-cbc75bb5c4893c9f` seçti; GitHub Latest `aktif-talep-0843406c36951923` idi.
+- Kök: `/releases?per_page=20` sırasının ilk `aktif-*` satırı alınmıştı; API sırası Latest/`published_at` değil (cbc75bb listede 0843406’dan önce).
+- Düzeltme (yalnız Sync script + mevcut token yolu): (1) `GET /releases/latest` + `aktif-talep-*` / non-draft / non-prerelease; (2) yedek: non-draft `aktif-talep-*` içinde newest `published_at`. UTF-8 konsol çıktısı.
+- Kapsam dışı: uygulama içi auto-pull, CI→UNC, daha geniş GitHub entegrasyonu yok.
+- Doğrulama: canlı API — Latest=`0843406…`; eski first-pick=`cbc75bb…`; yeni mantık Latest ile eşleşir.
+- PR branch: `cursor/fix-aktif-sync-latest-6eaf` (merge yok).
+
 ## SPLASH-LOGO-002 — 2026-12-04 — Splash logo rock soft/smooth
 
 - Halit / DTK-57: Splash logo rock eski sürüme yakın hafif brand rock; mevcut ±5.5° / 10px + 3. harmonic sert/kırık hissediyordu. Daha akıcı ve canlı olsun.
