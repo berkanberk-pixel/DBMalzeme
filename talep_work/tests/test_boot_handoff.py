@@ -64,9 +64,10 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('NavigationCompleted', ps1)
 
     def test_native_splash_logo_rock_motion(self):
-        """Halit: logo/banner sağa-sola rock (not the three cyan dots)."""
+        """Halit: first-version logo rock + İletim Direkleri bg (not all 20 styles)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
         rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
+        bg = ps1[ps1.index('function Update-SplashIletimDirekleri'):ps1.index('function Update-SplashBrandRock')]
         self.assertIn('function Update-SplashBrandRock', ps1)
         self.assertIn('RotateTransform', rock)
         self.assertIn('brandMaster', ps1)
@@ -82,6 +83,21 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
         self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
         self.assertNotIn('$brand.Left=[int]$script:brandLayout.Left+$sway', rock)
+        # Single HTML opening style as splash background — İletim Direkleri only.
+        self.assertIn('function Update-SplashIletimDirekleri', ps1)
+        self.assertIn('iletim-direkleri', ps1)
+        self.assertIn('İletim Direkleri', ps1)
+        self.assertIn('$elapsed/1.6', bg)
+        self.assertIn('X=168.0', bg)
+        self.assertIn('X=780.0', bg)
+        self.assertIn('X=873.0', bg)
+        self.assertIn('Update-SplashIletimDirekleri', ps1[ps1.index('$timer.Add_Tick'):])
+        # Not the PR #47 random 20-style / multi-axis path.
+        self.assertNotIn('$script:splashOpeningStyles', ps1)
+        self.assertNotIn('Get-Random', bg)
+        self.assertNotIn('Get-SplashProjectedPoint', ps1)
+        self.assertNotIn('$yaw=', rock)
+        self.assertNotIn('$strips=14', rock)
         # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object),
         # not a stringified "[Drawing.Imaging.PixelFormat]::Format32bppArgb".
         self.assertIn(

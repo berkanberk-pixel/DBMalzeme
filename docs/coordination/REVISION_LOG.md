@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-BG-001 — 2026-12-04 — İletim Direkleri splash background + first rock
+
+- Halit / DTK-62 follow-up: İlk tek eksen logo rock kalsın; ayrıca HTML `Talep_Kontrol_20_Acilis_Modeli.html` içinden yalnız **«İletim Direkleri»** (`iletim-direkleri` / `transmissionTowers`) splash arka plan / açılış animasyonu olsun (20 stil random yok).
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `Update-SplashIletimDirekleri` (arkada) + `Update-SplashBrandRock` (önceki ±5.5° / 3.0s / saf sin / TranslateTransform).
+- Animasyon: HTML ile aynı 1.6s progress (ease phase); tamamlanınca donar. 960×540 tasarım alanı panoya ölçeklenir. PixelFormat parenthesized; compact dots aynı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (rock + İletim Direkleri kilitleri; multi-axis/20-stil yok).
+- PR branch: `cursor/splash-first-version-3a8d` (#48; merge yok).
+
 ## SPLASH-LOGO-004 — 2026-12-04 — Splash first single-axis rock (revert #47)
 
 - Halit / DTK-62: Multi-axis + 20 HTML açılış stili (#47 / SPLASH-STYLE-001) istenmiyor; Halit’in beğendiği **ilk belirgin tek eksen rock** geri gelsin (soft ±2.6° / 3.4s öncesi).
