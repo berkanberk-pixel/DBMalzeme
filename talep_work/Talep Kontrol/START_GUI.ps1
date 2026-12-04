@@ -116,9 +116,8 @@ $script:brandStream = $null
 $script:brandMaster = $null
 $script:brandRockBitmap = $null
 $script:brandLayout = @{ Left = 0; Top = 0; Width = 320; Height = 150 }
-# Halit HTML «20 Açılış Modeli»: one style picked once per launch (see Update-SplashBrandRock).
-$script:splashStyle = $null
-$script:splashOpeningStyles = $null
+# HTML «İletim Direkleri» opening style — splash background only (logo rock stays separate).
+$script:splashBgBitmap = $null
 $script:detailCycle = 0
 $script:statusCount = 0
 $script:navigationReady = $false
@@ -434,8 +433,10 @@ try {
     $splash.Dock=[System.Windows.Forms.DockStyle]::None
     $splash.AutoScroll=$false
     $hostPanel.AutoScroll=$false
-    # True transparent cut-out, including unused area around logo and text.
-    $splash.BackColor=$script:splashKey
+    # Opaque navy stage during splash so «İletim Direkleri» + Transparent labels
+    # composite over the HTML-model background (not the chroma-key cut-out).
+    # TransparencyKey is cleared when the workspace opens.
+    $splash.BackColor=[Drawing.Color]::FromArgb(11,32,50)
     $hostPanel.Controls.Add($splash)
     # Recalculate at every window state/size change, including edge dragging.
     $window.Add_Resize({Sync-DesktopContentBounds})
@@ -443,10 +444,218 @@ try {
     $window.Add_Shown({Sync-DesktopContentBounds})
     Sync-DesktopContentBounds
 
-    # Logo/banner panel: Halit HTML 20 açılış modeli — multi-axis (yaw/pitch/roll) + random style.
+    # Opening background: only HTML «İletim Direkleri» (not the 20-style random set).
+    # Design space matches Talep_Kontrol_20_Acilis_Modeli.html W=960 H=540; logo rock stays on top.
+    $splashBg=New-Object System.Windows.Forms.PictureBox
+    $splashBg.SizeMode='Normal'
+    $splashBg.BackColor=[Drawing.Color]::FromArgb(11,32,50)
+    $splashBg.Dock=[System.Windows.Forms.DockStyle]::None
+    $splash.Controls.Add($splashBg)
+    $splashBg.SendToBack()
+    function Get-SplashClamp01([double]$v){
+        if($v -lt 0){return 0.0}
+        if($v -gt 1){return 1.0}
+        return $v
+    }
+    function Get-SplashEase([double]$t){
+        $n=Get-SplashClamp01 $t
+        return $n*$n*(3.0-2.0*$n)
+    }
+    function Get-SplashPhase([double]$t,[double]$start,[double]$end){
+        $span=$end-$start
+        if([Math]::Abs($span) -lt 1e-9){return 0.0}
+        return (Get-SplashEase (($t-$start)/$span))
+    }
+    function Get-SplashMix([double]$a,[double]$b,[double]$t){
+        return $a+($b-$a)*$t
+    }
+    function Get-SplashTint([string]$name,[double]$alpha){
+        $a=[int][Math]::Round(255.0*(Get-SplashClamp01 $alpha))
+        switch($name){
+            'blue'  { return [Drawing.Color]::FromArgb($a,62,149,227) }
+            'azure' { return [Drawing.Color]::FromArgb($a,92,187,246) }
+            'cyan'  { return [Drawing.Color]::FromArgb($a,69,221,236) }
+            'mint'  { return [Drawing.Color]::FromArgb($a,98,235,203) }
+            'ice'   { return [Drawing.Color]::FromArgb($a,188,246,255) }
+            default { return [Drawing.Color]::FromArgb($a,62,149,227) }
+        }
+    }
+    function Add-SplashPolyPath([Drawing.Graphics]$g,[Drawing.PointF[]]$pts,[string]$tint,[double]$alpha,[double]$width,[bool]$closed){
+        if($null -eq $pts -or $pts.Length -lt 2 -or $alpha -le 0.002){return}
+        $pen=New-Object Drawing.Pen((Get-SplashTint $tint $alpha),[single][Math]::Max(0.5,$width))
+        $pen.LineJoin=[Drawing.Drawing2D.LineJoin]::Round
+        $pen.StartCap=[Drawing.Drawing2D.LineCap]::Round
+        $pen.EndCap=[Drawing.Drawing2D.LineCap]::Round
+        try {
+            if($closed){ $g.DrawPolygon($pen,$pts) } else { $g.DrawLines($pen,$pts) }
+        } finally { $pen.Dispose() }
+    }
+    function Add-SplashBeacon([Drawing.Graphics]$g,[single]$x,[single]$y,[double]$strength,[string]$tint){
+        if($strength -le 0.002){return}
+        foreach($spec in @(@(13.0,0.08,$tint),@(6.0,0.23,$tint),@(2.8,1.0,'ice'))){
+            $r=[double]$spec[0]; $a=[double]$spec[1]*$strength; $tn=[string]$spec[2]
+            if($a -le 0.002){continue}
+            $br=New-Object Drawing.SolidBrush((Get-SplashTint $tn $a))
+            try { $g.FillEllipse($br,[single]($x-$r),[single]($y-$r),[single](2.0*$r),[single](2.0*$r)) }
+            finally { $br.Dispose() }
+        }
+    }
+    function Get-SplashTracePoints([Drawing.PointF[]]$pts,[double]$fraction){
+        $frac=Get-SplashClamp01 $fraction
+        if($null -eq $pts -or $pts.Length -lt 1){ return ,@() }
+        if($frac -le 0){ return ,@($pts[0]) }
+        $dist=0.0
+        for($i=1;$i -lt $pts.Length;$i++){
+            $dx=[double]$pts[$i].X-[double]$pts[$i-1].X
+            $dy=[double]$pts[$i].Y-[double]$pts[$i-1].Y
+            $dist+=[Math]::Sqrt($dx*$dx+$dy*$dy)
+        }
+        $left=$dist*$frac
+        $drawn=New-Object System.Collections.Generic.List[Drawing.PointF]
+        [void]$drawn.Add($pts[0])
+        for($i=1;$i -lt $pts.Length -and $left -gt 0;$i++){
+            $ax=[double]$pts[$i-1].X; $ay=[double]$pts[$i-1].Y
+            $bx=[double]$pts[$i].X; $by=[double]$pts[$i].Y
+            $leg=[Math]::Sqrt(($ax-$bx)*($ax-$bx)+($ay-$by)*($ay-$by))
+            if($leg -le 1e-9){continue}
+            $q=[Math]::Min(1.0,$left/$leg)
+            [void]$drawn.Add((New-Object Drawing.PointF([single](Get-SplashMix $ax $bx $q),[single](Get-SplashMix $ay $by $q))))
+            $left-=$leg
+        }
+        return ,$drawn.ToArray()
+    }
+    function Update-SplashIletimDirekleri {
+        # Port of transmissionTowers() from Talep_Kontrol_20_Acilis_Modeli.html (iletim-direkleri only).
+        if($script:ready -or $script:uiSwapDone){return}
+        $w=[Math]::Max(1,[int]$splash.ClientSize.Width)
+        $h=[Math]::Max(1,[int]$splash.ClientSize.Height)
+        if(-not $script:splashBgBitmap -or $script:splashBgBitmap.Width -ne $w -or $script:splashBgBitmap.Height -ne $h){
+            if($script:splashBgBitmap){
+                if($splashBg.Image -and [object]::ReferenceEquals($splashBg.Image,$script:splashBgBitmap)){
+                    $splashBg.Image=$null
+                }
+                try { $script:splashBgBitmap.Dispose() } catch {}
+            }
+            $script:splashBgBitmap=New-Object Drawing.Bitmap($w,$h,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $splashBg.Image=$script:splashBgBitmap
+        }
+        $splashBg.SetBounds(0,0,$w,$h)
+        $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
+        if($elapsed -lt 0){$elapsed=0}
+        # HTML model duration = 1600ms; hold completed frame after first play.
+        $t=Get-SplashClamp01 ($elapsed/1.6)
+        $g=[Drawing.Graphics]::FromImage($script:splashBgBitmap)
+        try {
+            $g.Clear([Drawing.Color]::FromArgb(11,32,50))
+            $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            # Soft stage glow (HTML .stage radial), then 960×540 design mapped into panel.
+            $glow=New-Object Drawing.Drawing2D.GraphicsPath
+            try {
+                $glow.AddEllipse([single]($w*0.08),[single]($h*0.10),[single]($w*0.84),[single]($h*0.72))
+                $glowBrush=New-Object Drawing.Drawing2D.PathGradientBrush($glow)
+                try {
+                    $glowBrush.CenterColor=[Drawing.Color]::FromArgb(90,22,57,88)
+                    $glowBrush.SurroundColors=@([Drawing.Color]::FromArgb(0,11,32,50))
+                    $g.FillPath($glowBrush,$glow)
+                } finally { $glowBrush.Dispose() }
+            } finally { $glow.Dispose() }
+            $designW=960.0; $designH=540.0
+            $s=[Math]::Min($w/$designW,$h/$designH)
+            $ox=($w-$designW*$s)/2.0
+            $oy=($h-$designH*$s)/2.0
+            $g.TranslateTransform([single]$ox,[single]$oy)
+            $g.ScaleTransform([single]$s,[single]$s)
+            $towers=@(
+                @{ X=168.0; BaseY=402.0; Height=247.0 },
+                @{ X=780.0; BaseY=432.0; Height=272.0 },
+                @{ X=873.0; BaseY=391.0; Height=173.0 }
+            )
+            $armX=New-Object 'double[]' 3
+            $armYArr=New-Object 'double[]' 3
+            for($i=0;$i -lt 3;$i++){
+                $tx=[double]$towers[$i].X; $base=[double]$towers[$i].BaseY; $height=[double]$towers[$i].Height
+                $build=Get-SplashPhase $t (0.02+$i*0.1) (0.67+$i*0.075)
+                if($build -le 0.002){
+                    $armX[$i]=$tx; $armYArr[$i]=$base
+                    continue
+                }
+                $ty=$base-$height*$build
+                $stump=@(
+                    (New-Object Drawing.PointF([single]($tx-47),[single]$base)),
+                    (New-Object Drawing.PointF([single]($tx-21),[single]($base-$height*0.57*$build))),
+                    (New-Object Drawing.PointF([single]($tx-9),[single]($ty+12))),
+                    (New-Object Drawing.PointF([single]$tx,[single]$ty)),
+                    (New-Object Drawing.PointF([single]($tx+9),[single]($ty+12))),
+                    (New-Object Drawing.PointF([single]($tx+21),[single]($base-$height*0.57*$build))),
+                    (New-Object Drawing.PointF([single]($tx+47),[single]$base))
+                )
+                $stumpTint=if($i -eq 1){'mint'}else{'blue'}
+                Add-SplashPolyPath $g $stump $stumpTint (0.56*$build) 1.75 $true
+                for($n=1;$n -lt 6;$n++){
+                    $low=Get-SplashMix $base $ty ($n/6.0)
+                    $high=Get-SplashMix $base $ty (($n+1)/6.0)
+                    $width=Get-SplashMix 46.0 7.0 ($n/6.0)
+                    $upper=Get-SplashMix 46.0 7.0 (($n+1)/6.0)
+                    $lattice=@(
+                        (New-Object Drawing.PointF([single]($tx-$width),[single]$low)),
+                        (New-Object Drawing.PointF([single]($tx+$width),[single]$low)),
+                        (New-Object Drawing.PointF([single]($tx-$upper),[single]$high)),
+                        (New-Object Drawing.PointF([single]($tx+$upper),[single]$high)),
+                        (New-Object Drawing.PointF([single]($tx-$width),[single]$low))
+                    )
+                    Add-SplashPolyPath $g $lattice 'azure' (0.43*$build) 1.0 $false
+                }
+                $armY=$ty+$height*0.2*$build
+                $armSpanTarget=69.0
+                if($i -eq 2){ $armSpanTarget=45.0 }
+                $armW=Get-SplashMix 0.0 $armSpanTarget $build
+                $armPts=@(
+                    (New-Object Drawing.PointF([single]($tx-$armW),[single]($armY+12))),
+                    (New-Object Drawing.PointF([single]$tx,[single]($armY-7))),
+                    (New-Object Drawing.PointF([single]($tx+$armW),[single]($armY+12))),
+                    (New-Object Drawing.PointF([single]($tx-$armW),[single]($armY+12)))
+                )
+                Add-SplashPolyPath $g $armPts 'cyan' (0.86*$build) 1.2 $false
+                $basePts=@(
+                    (New-Object Drawing.PointF([single]($tx-68),[single]$base)),
+                    (New-Object Drawing.PointF([single]($tx+69),[single]$base))
+                )
+                Add-SplashPolyPath $g $basePts 'blue' (0.42*$build) 1.0 $false
+                Add-SplashBeacon $g ([single]$tx) ([single]$ty) (0.62*$build) 'cyan'
+                $armX[$i]=$tx; $armYArr[$i]=$armY+12.0
+            }
+            foreach($yOffset in @(0,1,2)){
+                for($i=0;$i -lt 2;$i++){
+                    $ax=$armX[$i]; $ay=$armYArr[$i]
+                    $bx=$armX[$i+1]; $by=$armYArr[$i+1]
+                    $wire=New-Object 'Drawing.PointF[]' 34
+                    $sagAmp=35.0
+                    if($i -ne 0){ $sagAmp=21.0 }
+                    for($k=0;$k -lt 34;$k++){
+                        $q=$k/33.0
+                        $sag=[Math]::Sin([Math]::PI*$q)*$sagAmp+$yOffset*10.0
+                        $wire[$k]=New-Object Drawing.PointF(
+                            [single](Get-SplashMix $ax $bx $q),
+                            [single]((Get-SplashMix $ay $by $q)+$sag)
+                        )
+                    }
+                    $frac=Get-SplashPhase $t (0.39+$i*0.13) (0.91+$i*0.07)
+                    $drawn=Get-SplashTracePoints $wire $frac
+                    if($drawn -and $drawn.Length -ge 2){
+                        Add-SplashPolyPath $g $drawn 'cyan' 0.47 1.15 $false
+                    }
+                }
+            }
+        } finally { $g.Dispose() }
+        $splashBg.Invalidate()
+    }
+    Update-SplashIletimDirekleri
+
+    # Logo/banner panel: Halit «sağa sola dönen» rock — code-driven (not the cyan dots).
     # Static banner is the brand source; GIF asset remains packaged but is not the driver.
     $brand=New-Object System.Windows.Forms.PictureBox
-    $brand.SizeMode='Normal';$brand.Width=340;$brand.Height=172
+    $brand.SizeMode='Normal';$brand.Width=320;$brand.Height=156
     $brand.BackColor=[System.Drawing.Color]::Transparent
     $animatedLogo=Join-Path $Root 'assets\brand\talep-kontrol-acilis.gif'
     $brandFile=$LogoFile
@@ -466,241 +675,10 @@ try {
         } finally { $gMaster.Dispose() }
         try { $loaded.Dispose() } catch {}
     }
-    # Catalog mirrors Talep_Kontrol_20_Acilis_Modeli.html (id/name/group). Motion amps differ per style.
-    $script:splashOpeningStyles=@(
-        @{ Id='ag-haritasi'; Name='Şebeke Haritası'; Group='grid'; Period=2.85; YawDeg=14.0; PitchDeg=8.0; RollDeg=5.5; SwayX=10.0; SwayY=3.0; YawMul=1.00; PitchMul=0.90; RollMul=1.00; Accent='lanes' },
-        @{ Id='dagitim-halkalari'; Name='Dağıtım Halkaları'; Group='grid'; Period=3.05; YawDeg=11.0; PitchDeg=9.5; RollDeg=4.0; SwayX=7.0; SwayY=4.5; YawMul=0.85; PitchMul=1.10; RollMul=0.80; Accent='rings' },
-        @{ Id='hat-kesicisi'; Name='Hat Kesicisi'; Group='grid'; Period=2.70; YawDeg=10.0; PitchDeg=6.0; RollDeg=7.0; SwayX=8.0; SwayY=2.0; YawMul=0.75; PitchMul=0.70; RollMul=1.25; Accent='hinge' },
-        @{ Id='iletim-direkleri'; Name='İletim Direkleri'; Group='grid'; Period=3.20; YawDeg=9.0; PitchDeg=11.0; RollDeg=3.5; SwayX=5.0; SwayY=6.0; YawMul=0.70; PitchMul=1.20; RollMul=0.65; Accent='towers' },
-        @{ Id='trafo-sargisi'; Name='Trafo Sargısı'; Group='grid'; Period=2.95; YawDeg=16.0; PitchDeg=7.0; RollDeg=6.0; SwayX=9.0; SwayY=2.5; YawMul=1.20; PitchMul=0.80; RollMul=1.05; Accent='coils' },
-        @{ Id='altigen-mozaik'; Name='Altıgen Mozaik'; Group='shape'; Period=3.10; YawDeg=12.0; PitchDeg=10.0; RollDeg=4.5; SwayX=6.5; SwayY=5.0; YawMul=0.95; PitchMul=1.00; RollMul=0.85; Accent='hex' },
-        @{ Id='kilitlenen-prizmalar'; Name='Kilitlenen Prizmalar'; Group='shape'; Period=2.80; YawDeg=15.0; PitchDeg=9.0; RollDeg=5.0; SwayX=8.5; SwayY=3.5; YawMul=1.15; PitchMul=0.95; RollMul=0.90; Accent='prism' },
-        @{ Id='kup-duzenegi'; Name='Küp Düzeneği'; Group='shape'; Period=3.00; YawDeg=13.0; PitchDeg=12.0; RollDeg=4.0; SwayX=6.0; SwayY=5.5; YawMul=1.00; PitchMul=1.15; RollMul=0.75; Accent='cubes' },
-        @{ Id='izometrik-izgara'; Name='İzometrik Izgara'; Group='shape'; Period=3.15; YawDeg=10.5; PitchDeg=13.0; RollDeg=3.0; SwayX=4.5; SwayY=6.5; YawMul=0.80; PitchMul=1.25; RollMul=0.55; Accent='iso' },
-        @{ Id='teknik-cizim'; Name='Teknik Çizim'; Group='shape'; Period=2.90; YawDeg=8.0; PitchDeg=5.5; RollDeg=2.5; SwayX=5.5; SwayY=2.0; YawMul=0.60; PitchMul=0.55; RollMul=0.45; Accent='draft' },
-        @{ Id='kirilan-isik'; Name='Kırılan Işık'; Group='light'; Period=2.75; YawDeg=13.5; PitchDeg=8.5; RollDeg=6.5; SwayX=11.0; SwayY=3.0; YawMul=1.10; PitchMul=0.90; RollMul=1.15; Accent='refract' },
-        @{ Id='isik-perdesi'; Name='Işık Perdesi'; Group='light'; Period=2.65; YawDeg=9.5; PitchDeg=7.5; RollDeg=3.5; SwayX=12.0; SwayY=2.5; YawMul=0.70; PitchMul=0.75; RollMul=0.60; Accent='curtain' },
-        @{ Id='yansima'; Name='Yansıma'; Group='light'; Period=3.25; YawDeg=11.5; PitchDeg=14.0; RollDeg=4.0; SwayX=7.5; SwayY=7.0; YawMul=0.90; PitchMul=1.30; RollMul=0.70; Accent='reflect' },
-        @{ Id='diyafram'; Name='Diyafram'; Group='light'; Period=3.00; YawDeg=12.5; PitchDeg=9.0; RollDeg=8.0; SwayX=6.0; SwayY=4.0; YawMul=1.00; PitchMul=0.95; RollMul=1.35; Accent='iris' },
-        @{ Id='yelpaze'; Name='Yelpaze'; Group='light'; Period=2.88; YawDeg=14.5; PitchDeg=6.5; RollDeg=5.5; SwayX=9.5; SwayY=3.5; YawMul=1.15; PitchMul=0.70; RollMul=1.00; Accent='fan' },
-        @{ Id='kose-imzalari'; Name='Köşe İmzaları'; Group='minimal'; Period=3.30; YawDeg=7.0; PitchDeg=5.0; RollDeg=2.0; SwayX=4.0; SwayY=2.0; YawMul=0.55; PitchMul=0.50; RollMul=0.40; Accent='corners' },
-        @{ Id='dalga-cizgisi'; Name='Dalga Çizgisi'; Group='minimal'; Period=2.78; YawDeg=10.0; PitchDeg=6.0; RollDeg=4.5; SwayX=13.0; SwayY=2.5; YawMul=0.85; PitchMul=0.65; RollMul=0.80; Accent='wave' },
-        @{ Id='iki-kanat'; Name='İki Kanat'; Group='minimal'; Period=3.05; YawDeg=15.5; PitchDeg=7.0; RollDeg=3.5; SwayX=8.0; SwayY=3.0; YawMul=1.25; PitchMul=0.75; RollMul=0.65; Accent='wings' },
-        @{ Id='yukselen-cubuklar'; Name='Yükselen Çubuklar'; Group='minimal'; Period=2.92; YawDeg=8.5; PitchDeg=12.5; RollDeg=3.0; SwayX=4.0; SwayY=8.0; YawMul=0.65; PitchMul=1.20; RollMul=0.55; Accent='bars' },
-        @{ Id='sakin-kemer'; Name='Sakin Kemer'; Group='minimal'; Period=3.40; YawDeg=6.5; PitchDeg=4.5; RollDeg=2.0; SwayX=3.5; SwayY=2.5; YawMul=0.50; PitchMul=0.45; RollMul=0.35; Accent='arch' }
-    )
-    $script:splashStyle=$script:splashOpeningStyles | Get-Random
-    try { Add-Content -LiteralPath $Log -Value ((Get-Date -Format s)+' | GUI | Splash opening style: '+$script:splashStyle.Id+' / '+$script:splashStyle.Name) -Encoding UTF8 } catch {}
-    function Get-SplashProjectedPoint([double]$x,[double]$y,[double]$z,[double]$cx,[double]$cy,[double]$yaw,[double]$pitch,[double]$roll){
-        # rotateZ (roll) → rotateY (yaw) → rotateX (pitch) → perspective (HTML project feel).
-        $cr=[Math]::Cos($roll); $sr=[Math]::Sin($roll)
-        $xr=$x*$cr - $y*$sr
-        $yr=$x*$sr + $y*$cr
-        $cyaw=[Math]::Cos($yaw); $syaw=[Math]::Sin($yaw)
-        $side=$xr*$cyaw + $z*$syaw
-        $depth=-$xr*$syaw + $z*$cyaw
-        $cp=[Math]::Cos($pitch); $sp=[Math]::Sin($pitch)
-        $up=$yr*$cp - $depth*$sp
-        $depth2=$yr*$sp + $depth*$cp
-        $factor=760.0/(760.0+[Math]::Max(-240.0,$depth2))
-        return New-Object Drawing.PointF([single]($cx+$side*$factor),[single]($cy+$up*$factor))
-    }
-    function Add-SplashStyleAccent([Drawing.Graphics]$g,[int]$w,[int]$h,[hashtable]$style,[double]$elapsed){
-        # Lightweight cues from Halit HTML gallery groups — not a full Canvas port.
-        $t=($elapsed % 1.6)/1.6
-        $ease=$t*$t*(3.0-2.0*$t)
-        $cyan=[Drawing.Color]::FromArgb([int](40+140*$ease),69,221,236)
-        $azure=[Drawing.Color]::FromArgb([int](35+120*$ease),92,187,246)
-        $mint=[Drawing.Color]::FromArgb([int](30+110*$ease),98,235,203)
-        $penCyan=New-Object Drawing.Pen($cyan,1.4)
-        $penAzure=New-Object Drawing.Pen($azure,1.2)
-        $penMint=New-Object Drawing.Pen($mint,1.3)
-        try {
-            $cx=$w/2.0; $cy=$h/2.0
-            switch($style.Accent){
-                'lanes' {
-                    for($i=0;$i -lt 4;$i++){
-                        $y=$h*(0.18+0.18*$i)
-                        $x0=8+$i*6; $x1=$w-10-$i*4
-                        $g.DrawLine($penAzure,[single]$x0,[single]$y,[single]($x0+($x1-$x0)*$ease),[single]($y-8+2*$i))
-                    }
-                }
-                'rings' {
-                    for($j=0;$j -lt 3;$j++){
-                        $r=(18+$j*14)*(0.45+0.55*$ease)
-                        $g.DrawEllipse($penMint,[single]($cx-0.55*$w-$r/2),[single]($cy-$r*0.36),[single]$r,[single]($r*0.72))
-                        $g.DrawEllipse($penCyan,[single]($cx+0.38*$w-$r/2),[single]($cy+$r*0.05),[single]$r,[single]($r*0.72))
-                    }
-                }
-                'hinge' {
-                    foreach($side in @(-1,1)){
-                        $hx=$cx+$side*($w*0.38); $hy=$cy
-                        $arm=28*$ease
-                        $g.DrawLine($penMint,[single]$hx,[single]$hy,[single]($hx+$side*$arm),[single]($hy-6+8*(1-$ease)))
-                        $g.DrawEllipse($penCyan,[single]($hx-3),[single]($hy-3),6,6)
-                    }
-                }
-                'towers' {
-                    foreach($side in @(-1,0,1)){
-                        $tx=$cx+$side*($w*0.34); $base=$h-10; $top=$base-(40+18*$ease)
-                        $g.DrawLine($penAzure,[single]($tx-10),[single]$base,[single]$tx,[single]$top)
-                        $g.DrawLine($penAzure,[single]($tx+10),[single]$base,[single]$tx,[single]$top)
-                    }
-                }
-                'coils' {
-                    foreach($side in @(-1,1)){
-                        $ox=$cx+$side*($w*0.40)
-                        for($k=0;$k -lt 5;$k++){
-                            $yy=$cy-28+$k*12
-                            $g.DrawArc($penMint,[single]($ox-16),[single]($yy-6),32,12,[single](20+100*$ease),[single](220))
-                        }
-                    }
-                }
-                'hex' {
-                    for($n=0;$n -lt 6;$n++){
-                        $ang=$n*[Math]::PI/3.0
-                        $rr=22+18*$ease
-                        $hx=$cx+($w*0.40)*[Math]::Cos($ang*0.2)
-                        $pts=New-Object 'Drawing.PointF[]' 6
-                        for($k=0;$k -lt 6;$k++){
-                            $a=$ang+$k*[Math]::PI/3.0
-                            $pts[$k]=New-Object Drawing.PointF([single]($hx+$rr*[Math]::Cos($a)),[single]($cy+$rr*0.72*[Math]::Sin($a)))
-                        }
-                        $g.DrawPolygon($penCyan,$pts)
-                    }
-                }
-                'prism' {
-                    foreach($side in @(-1,1)){
-                        $bx=$cx+$side*($w*0.36); $by=$cy
-                        $pts=New-Object 'Drawing.PointF[]' 3
-                        $pts[0]=New-Object Drawing.PointF([single]$bx,[single]($by-28*$ease))
-                        $pts[1]=New-Object Drawing.PointF([single]($bx-18),[single]($by+10))
-                        $pts[2]=New-Object Drawing.PointF([single]($bx+16),[single]($by+14))
-                        $g.DrawPolygon($penAzure,$pts)
-                    }
-                }
-                'cubes' {
-                    for($i=0;$i -lt 4;$i++){
-                        $bx=$cx+(($i%2)*2-1)*($w*0.34); $by=$cy+12-($i*8*$ease)
-                        $g.DrawRectangle($penCyan,[single]($bx-10),[single]($by-10),20,20)
-                    }
-                }
-                'iso' {
-                    for($row=0;$row -lt 3;$row++){
-                        $pts=New-Object 'Drawing.PointF[]' 5
-                        for($col=0;$col -lt 5;$col++){
-                            $lift=[Math]::Sin(($col/4.0+$ease)*[Math]::PI)*6
-                            $pts[$col]=New-Object Drawing.PointF(([single](16+$col*(($w-32)/4.0))),([single](18+$row*22-$lift)))
-                        }
-                        $g.DrawLines($(if($row%2){$penMint}else{$penAzure}),$pts)
-                    }
-                }
-                'draft' {
-                    $g.DrawRectangle($penAzure,[single](12),[single](10),[single]($w-24),[single]($h-20))
-                    $g.DrawRectangle($penCyan,[single](22),[single](18),[single]($w-44),[single]($h-36))
-                    foreach($c in @(@(12,10),@($w-12,10),@(12,$h-10),@($w-12,$h-10))){
-                        $g.DrawLine($penMint,[single]($c[0]-6),[single]$c[1],[single]($c[0]+6),[single]$c[1])
-                        $g.DrawLine($penMint,[single]$c[0],[single]($c[1]-6),[single]$c[0],[single]($c[1]+6))
-                    }
-                }
-                'refract' {
-                    foreach($side in @(-1,1)){
-                        $x=$cx+$side*($w*0.36)
-                        for($i=0;$i -lt 4;$i++){
-                            $g.DrawLine($penCyan,[single]($x-$side*24),[single]($cy+20),[single]($x+$side*(20+$i*6)*$ease),[single]($cy-30+$i*10))
-                        }
-                    }
-                }
-                'curtain' {
-                    for($lane=0;$lane -lt 10;$lane++){
-                        $x=14+$lane*(($w-28)/9.0)
-                        $shiver=[Math]::Sin($lane*0.6+$elapsed*4.0)*5
-                        $g.DrawLine($penMint,[single]($x+$shiver*(1-$ease)),[single](8),[single]($x-$shiver),[single]($h-8))
-                    }
-                }
-                'reflect' {
-                    for($i=0;$i -lt 5;$i++){
-                        $dx=($i-2)*(($w-40)/5.0)
-                        $g.DrawLine($penAzure,[single]($cx+$dx),[single]($cy+18),[single]($cx+$dx*1.35),[single]($h-8))
-                    }
-                }
-                'iris' {
-                    for($i=0;$i -lt 8;$i++){
-                        $a=$i*([Math]::PI*2/8.0)-0.4+0.25*(1-$ease)
-                        $x1=$cx+58*[Math]::Cos($a); $y1=$cy+36*[Math]::Sin($a)
-                        $x2=$cx+(28+20*$ease)*[Math]::Cos($a+0.35); $y2=$cy+(18+12*$ease)*[Math]::Sin($a+0.35)
-                        $g.DrawLine($penCyan,[single]$x1,[single]$y1,[single]$x2,[single]$y2)
-                    }
-                }
-                'fan' {
-                    foreach($side in @(-1,1)){
-                        $bx=$cx+$side*($w*0.40); $by=$h-14
-                        for($i=0;$i -lt 6;$i++){
-                            $a=-[Math]::PI/2+$side*(($i/5.0)*0.9*$ease)
-                            $d=30+18*$i/5.0
-                            $g.DrawLine($penMint,[single]$bx,[single]$by,[single]($bx+$d*[Math]::Cos($a)),[single]($by+$d*[Math]::Sin($a)))
-                        }
-                    }
-                }
-                'corners' {
-                    foreach($sx in @(-1,1)){ foreach($sy in @(-1,1)){
-                        $x=$cx+$sx*($w*0.42*$ease+8); $y=$cy+$sy*($h*0.34*$ease+6)
-                        $cpts=New-Object 'Drawing.PointF[]' 3
-                        $cpts[0]=New-Object Drawing.PointF([single]($x-$sx*14),[single]$y)
-                        $cpts[1]=New-Object Drawing.PointF([single]$x,[single]$y)
-                        $cpts[2]=New-Object Drawing.PointF([single]$x,[single]($y-$sy*14))
-                        $g.DrawLines($penMint,$cpts)
-                    }}
-                }
-                'wave' {
-                    $pts=New-Object 'Drawing.PointF[]' 25
-                    for($i=0;$i -lt 25;$i++){
-                        $n=$i/24.0
-                        $amp=6+10*[Math]::Exp(-[Math]::Pow(($n-$ease)/0.22,2))
-                        $pts[$i]=New-Object Drawing.PointF([single](10+$n*($w-20)),[single](16+[Math]::Sin($n*12-$elapsed*3.2)*$amp))
-                    }
-                    $g.DrawCurves($penCyan,$pts)
-                    for($i=0;$i -lt 25;$i++){
-                        $n=$i/24.0
-                        $amp=4+7*[Math]::Exp(-[Math]::Pow(($n-$ease)/0.22,2))
-                        $pts[$i]=New-Object Drawing.PointF([single](10+$n*($w-20)),[single]($h-16+[Math]::Sin($n*12-$elapsed*3.2)*$amp))
-                    }
-                    $g.DrawCurves($penAzure,$pts)
-                }
-                'wings' {
-                    foreach($side in @(-1,1)){
-                        $wpts=New-Object 'Drawing.PointF[]' 3
-                        $wpts[0]=New-Object Drawing.PointF([single]($cx+$side*12),[single]($cy+8))
-                        $wpts[1]=New-Object Drawing.PointF([single]($cx+$side*(40+30*$ease)),[single]($cy-18*$ease))
-                        $wpts[2]=New-Object Drawing.PointF([single]($cx+$side*(48+26*$ease)),[single]($cy+22))
-                        $g.DrawCurve($penMint,$wpts)
-                    }
-                }
-                'bars' {
-                    foreach($side in @(-1,1)){
-                        for($i=0;$i -lt 4;$i++){
-                            $x=$cx+$side*(28+$i*10); $bh=12+($i+1)*10*$ease
-                            $g.DrawLine($penCyan,[single]$x,[single]($h-12),[single]$x,[single]($h-12-$bh))
-                        }
-                    }
-                }
-                'arch' {
-                    for($i=0;$i -lt 3;$i++){
-                        $rr=40+$i*16
-                        $g.DrawArc($penAzure,[single]($cx-$rr),[single]($cy-$rr*0.35-$i*4),[single](2*$rr),[single]($rr*0.9),[single]200,[single](140*$ease))
-                    }
-                }
-            }
-        } finally {
-            $penCyan.Dispose(); $penAzure.Dispose(); $penMint.Dispose()
-        }
-    }
     function Update-SplashBrandRock {
-        # Deep multi-axis logo (yaw/pitch/roll + perspective strips) — not single-axis rock only.
+        # Prominent brand rock (±5.5°) with smooth ease-in-out — continuous timer, no harmonic snap.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
-        if(-not $script:splashStyle){ $script:splashStyle=$script:splashOpeningStyles | Get-Random }
-        $style=$script:splashStyle
         $w=[Math]::Max(1,[int]$script:brandLayout.Width)
         $h=[Math]::Max(1,[int]$script:brandLayout.Height)
         if(-not $script:brandRockBitmap -or $script:brandRockBitmap.Width -ne $w -or $script:brandRockBitmap.Height -ne $h){
@@ -715,51 +693,30 @@ try {
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
-        $period=[double]$style.Period
-        if($period -lt 0.5){$period=3.0}
+        # ~3.0s cycle: first shared more-visible rock pace (not the soft 3.4s).
+        $period=3.0
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
-        $waveY=[Math]::Sin($phase)
-        $waveP=[Math]::Sin($phase*1.07+0.9)
-        $waveR=[Math]::Sin($phase*0.93+1.7)
-        $deg2rad=[Math]::PI/180.0
-        $yaw=($style.YawDeg*$style.YawMul*$waveY)*$deg2rad
-        $pitch=($style.PitchDeg*$style.PitchMul*$waveP)*$deg2rad
-        $roll=($style.RollDeg*$style.RollMul*$waveR)*$deg2rad
-        $swayX=[double]$style.SwayX*$waveY
-        $swayY=[double]$style.SwayY*$waveP
+        # Pure sine → natural ease-in-out at turnarounds (no 3rd-harmonic snap).
+        $wave=[Math]::Sin($phase)
+        # Prominent amplitude (first shared ±5.5° feel); livelier via fluid continuous draw.
+        $angle=5.5*$wave
+        # Sub-pixel sway inside the draw transform (avoids integer Left jitter).
+        $swayX=10.0*$wave
         $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
         try {
             $g.Clear([Drawing.Color]::Transparent)
             $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
             $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-            Add-SplashStyleAccent $g $w $h $style $elapsed
-            # Margin so multi-axis corners stay inside the panel.
-            $pad=0.82
+            $g.TranslateTransform(($w/2.0)+$swayX,($h/2.0))
+            $g.RotateTransform([single]$angle)
+            # Margin so ±5.5° corners stay inside the panel.
+            $pad=0.90
             $src=$script:brandMaster
             $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
             $dw=$src.Width*$scale
             $dh=$src.Height*$scale
-            $cx=($w/2.0)+$swayX
-            $cy=($h/2.0)+$swayY
-            # Strip projection approximates rotateY/X/Z depth (GDI+ has no CSS rotateY).
-            $strips=14
-            for($i=0;$i -lt $strips;$i++){
-                $u0=$i/[double]$strips
-                $u1=($i+1)/[double]$strips
-                $x0=-$dw/2.0+$dw*$u0
-                $x1=-$dw/2.0+$dw*$u1
-                $y0=-$dh/2.0
-                $y1=$dh/2.0
-                $ul=Get-SplashProjectedPoint $x0 $y0 0.0 $cx $cy $yaw $pitch $roll
-                $ur=Get-SplashProjectedPoint $x1 $y0 0.0 $cx $cy $yaw $pitch $roll
-                $ll=Get-SplashProjectedPoint $x0 $y1 0.0 $cx $cy $yaw $pitch $roll
-                $srcW=[Math]::Max(0.5,$src.Width*($u1-$u0))
-                $srcRect=New-Object Drawing.RectangleF([single]($src.Width*$u0),0,[single]$srcW,[single]$src.Height)
-                $dest=New-Object 'Drawing.PointF[]' 3
-                $dest[0]=$ul; $dest[1]=$ur; $dest[2]=$ll
-                $g.DrawImage($src,$dest,$srcRect,[Drawing.GraphicsUnit]::Pixel)
-            }
+            $g.DrawImage($src,[single](-$dw/2.0),[single](-$dh/2.0),[single]$dw,[single]$dh)
         } finally { $g.Dispose() }
         $brand.Left=[int]$script:brandLayout.Left
         $brand.Top=[int]$script:brandLayout.Top
@@ -770,6 +727,8 @@ try {
         Update-SplashBrandRock
     }
     $splash.Controls.Add($brand)
+    $brand.BringToFront()
+    $splashBg.SendToBack()
     $splashClose=New-Object System.Windows.Forms.Button
     $splashClose.Text='X'
     $splashClose.AccessibleName='Açılış ekranını kapat'
@@ -828,8 +787,9 @@ try {
     $window.Add_Resize({
         $w=$splash.ClientSize.Width;$h=$splash.ClientSize.Height
         if($w -le 0 -or $h -le 0){return}
-        $brand.Width=[Math]::Min(360,[Math]::Max(280,$w-56))
-        $brand.Height=172
+        if(-not $script:ready){ Update-SplashIletimDirekleri }
+        $brand.Width=[Math]::Min(340,[Math]::Max(260,$w-56))
+        $brand.Height=156
         $script:brandLayout=@{
             Left=[int](($w-$brand.Width)/2)
             Top=[Math]::Max(16,[int](($h-390)/2)+18)
@@ -842,6 +802,7 @@ try {
         $splashClose.Left=[Math]::Max(0,$brand.Width-$splashClose.Width-4)
         $splashClose.Top=4
         $splashClose.BringToFront()
+        $splashBg.SendToBack()
         if(-not $script:ready){ Update-SplashBrandRock }
         $loading.Width=[Math]::Min(475,$w-36)
         $loading.Left=[int](($w-$loading.Width)/2)
@@ -1004,7 +965,8 @@ try {
     $timer.Add_Tick({
         if($script:ready){return}
         $script:tickCount++
-        # Logo multi-axis + random opening style (Halit HTML model; not the three dots).
+        # HTML «İletim Direkleri» background + first-version logo rock (not the three dots).
+        Update-SplashIletimDirekleri
         Update-SplashBrandRock
         # Time-based phase (2.6s cycle): smoother than tick-count sine steps.
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds

@@ -64,38 +64,40 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('NavigationCompleted', ps1)
 
     def test_native_splash_logo_rock_motion(self):
-        """Halit: multi-axis logo + random HTML opening style (not the three cyan dots)."""
+        """Halit: first-version logo rock + İletim Direkleri bg (not all 20 styles)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
         rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
-        catalog = ps1[ps1.index('$script:splashOpeningStyles=@('):ps1.index('$script:splashStyle=$script:splashOpeningStyles | Get-Random')]
+        bg = ps1[ps1.index('function Update-SplashIletimDirekleri'):ps1.index('function Update-SplashBrandRock')]
         self.assertIn('function Update-SplashBrandRock', ps1)
-        self.assertIn('function Get-SplashProjectedPoint', ps1)
-        self.assertIn('Add-SplashStyleAccent', ps1)
+        self.assertIn('RotateTransform', rock)
         self.assertIn('brandMaster', ps1)
-        # Deep multi-axis (yaw/pitch/roll + perspective strips) — not single-axis RotateTransform rock.
-        self.assertIn('$yaw=', rock)
-        self.assertIn('$pitch=', rock)
-        self.assertIn('$roll=', rock)
-        self.assertIn('$strips=14', rock)
-        self.assertIn('Get-SplashProjectedPoint', rock)
-        self.assertIn('DrawImage($src,$dest,$srcRect,[Drawing.GraphicsUnit]::Pixel)', rock)
-        self.assertNotIn('RotateTransform', rock)
-        self.assertNotIn('$angle=5.5*$wave', rock)
-        self.assertNotIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
-        # One of Halit's 20 açılış stilleri picked once per launch.
-        self.assertIn('$script:splashOpeningStyles=@(', ps1)
-        self.assertIn('$script:splashStyle=$script:splashOpeningStyles | Get-Random', ps1)
-        for style_id in (
-            'ag-haritasi', 'dagitim-halkalari', 'hat-kesicisi', 'iletim-direkleri', 'trafo-sargisi',
-            'altigen-mozaik', 'kilitlenen-prizmalar', 'kup-duzenegi', 'izometrik-izgara', 'teknik-cizim',
-            'kirilan-isik', 'isik-perdesi', 'yansima', 'diyafram', 'yelpaze',
-            'kose-imzalari', 'dalga-cizgisi', 'iki-kanat', 'yukselen-cubuklar', 'sakin-kemer',
-        ):
-            self.assertIn("Id='%s'" % style_id, catalog)
-        self.assertEqual(catalog.count("Id='"), 20)
-        # Layout-stable panel Left (sway is inside the draw projection).
+        # Prominent ±5.5° feel, smoothed: pure sin + TranslateTransform float (not soft ±2.6°/3.4s).
+        self.assertIn('$period=3.0', rock)
+        self.assertIn('$angle=5.5*$wave', rock)
+        self.assertIn('$swayX=10.0*$wave', rock)
+        self.assertIn('$wave=[Math]::Sin($phase)', rock)
+        self.assertNotIn('$period=3.4', rock)
+        self.assertNotIn('2.6*$wave', rock)
+        self.assertNotIn('Sin(3.0*$phase)', rock)
+        # Sway lives in TranslateTransform (float); panel Left stays layout-stable.
+        self.assertIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
         self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
         self.assertNotIn('$brand.Left=[int]$script:brandLayout.Left+$sway', rock)
+        # Single HTML opening style as splash background — İletim Direkleri only.
+        self.assertIn('function Update-SplashIletimDirekleri', ps1)
+        self.assertIn('iletim-direkleri', ps1)
+        self.assertIn('İletim Direkleri', ps1)
+        self.assertIn('$elapsed/1.6', bg)
+        self.assertIn('X=168.0', bg)
+        self.assertIn('X=780.0', bg)
+        self.assertIn('X=873.0', bg)
+        self.assertIn('Update-SplashIletimDirekleri', ps1[ps1.index('$timer.Add_Tick'):])
+        # Not the PR #47 random 20-style / multi-axis path.
+        self.assertNotIn('$script:splashOpeningStyles', ps1)
+        self.assertNotIn('Get-Random', bg)
+        self.assertNotIn('Get-SplashProjectedPoint', ps1)
+        self.assertNotIn('$yaw=', rock)
+        self.assertNotIn('$strips=14', rock)
         # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object),
         # not a stringified "[Drawing.Imaging.PixelFormat]::Format32bppArgb".
         self.assertIn(
@@ -114,7 +116,7 @@ class BootHandoffTests(unittest.TestCase):
             'New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb',
             ps1,
         )
-        # Code drives motion from static banner; GIF is fallback/packaged asset only.
+        # Code drives rock from static banner; GIF is fallback/packaged asset only.
         brand = ROOT / 'assets' / 'brand'
         self.assertTrue((brand / 'talep-kontrol-banner.png').is_file())
         self.assertTrue((brand / 'talep-kontrol-acilis.gif').is_file())
