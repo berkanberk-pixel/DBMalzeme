@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## SPLASH-LOGO-002 — 2026-12-04 — Splash logo rock soft/smooth
+
+- Halit / DTK-57: Splash logo rock eski sürüme yakın hafif brand rock; mevcut ±5.5° / 10px + 3. harmonic sert/kırık hissediyordu. Daha akıcı ve canlı olsun.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `Update-SplashBrandRock`.
+- Parametre: period `2.9→3.4s`; açı `±5.5°→±2.6°`; sway `10px Left→3.5px` float `TranslateTransform`; wave saf `sin` (3. harmonic kaldırıldı); pad `0.90→0.94`. Timer 40ms korunur.
+- PixelFormat (#42 / SPLASH-PF-001) parenthesized `New-Object … Format32bppArgb` dokunulmaz.
+- Noktalar (SPLASH-DOTS-001) aynı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (yeni sabitler + enum kilidi).
+- PR branch: `cursor/splash-logo-rock-soft-04ae` (merge yok).
+
 ## SPLASH-PF-001 — 2026-12-04 — Splash PixelFormat enum (START_GUI crash)
 
 - Halit / DTK-56: Release `talep-c1409f6afdd1bb06` açılışında `Talep Kontrol açılamadı` — `Bitmap` argüman 2'ye `"[Drawing.Imaging.PixelFormat]::Format32bppArgb"` stringi gidiyordu.

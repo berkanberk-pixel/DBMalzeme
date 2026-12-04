@@ -66,9 +66,22 @@ class BootHandoffTests(unittest.TestCase):
     def test_native_splash_logo_rock_motion(self):
         """Halit: logo/banner sağa-sola rock (not the three cyan dots)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
+        rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
         self.assertIn('function Update-SplashBrandRock', ps1)
-        self.assertIn('RotateTransform', ps1)
+        self.assertIn('RotateTransform', rock)
         self.assertIn('brandMaster', ps1)
+        # Subtle older-feel rock (not the aggressive ±5.5° / 10px rewrite).
+        self.assertIn('$period=3.4', rock)
+        self.assertIn('$angle=2.6*$wave', rock)
+        self.assertIn('$swayX=3.5*$wave', rock)
+        self.assertIn('$wave=[Math]::Sin($phase)', rock)
+        self.assertNotIn('5.5*$wave', rock)
+        self.assertNotIn('10.0*$wave', rock)
+        self.assertNotIn('Sin(3.0*$phase)', rock)
+        # Sway lives in TranslateTransform (float); panel Left stays layout-stable.
+        self.assertIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
+        self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
+        self.assertNotIn('$brand.Left=[int]$script:brandLayout.Left+$sway', rock)
         # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object),
         # not a stringified "[Drawing.Imaging.PixelFormat]::Format32bppArgb".
         self.assertIn(
