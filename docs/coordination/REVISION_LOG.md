@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## SPLASH-LOGO-004 — 2026-12-04 — Splash first single-axis rock (revert #47)
+
+- Halit / DTK-62: Multi-axis + 20 HTML açılış stili (#47 / SPLASH-STYLE-001) istenmiyor; Halit’in beğendiği **ilk belirgin tek eksen rock** geri gelsin (soft ±2.6° / 3.4s öncesi).
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — `Update-SplashBrandRock` (SPLASH-LOGO-003 ile aynı).
+- Geri alınan: `splashOpeningStyles` (20 stil) / `Get-Random` / `Get-SplashProjectedPoint` / `Add-SplashStyleAccent` / yaw-pitch-roll şerit `DrawImage`.
+- Korunan: period `3.0s`; açı `±5.5°`; sway `10.0px` float `TranslateTransform`; saf `sin`; pad `0.90`; PixelFormat parenthesized `Format32bppArgb` (#42); compact dots (#40 / SPLASH-DOTS-001).
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` + `test_native_splash_loader_dots_compact`.
+- PR branch: `cursor/splash-first-version-3a8d` (merge yok).
+
 ## SPLASH-STYLE-001 — 2026-12-04 — Splash multi-axis + random HTML opening styles
 
 - Halit / DTK-61: Logo hareketi HTML modeldeki gibi **çok eksenli / derin** (tek eksen rock değil); `Talep_Kontrol_20_Acilis_Modeli.html` içindeki 20 açılış stilinden her açılışta **random** biri.
