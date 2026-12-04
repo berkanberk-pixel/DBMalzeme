@@ -1159,8 +1159,22 @@
           <article class="panel dashboard-card">
             <div class="dashboard-card-head operations-head-actions">
               <div>
+                <h3>Uygulama güncellemeleri</h3>
+                <p class="muted">UNC Aktif <code>manifest.json</code> ↔ yerel <code>son_kurulum.json</code> ve (jeton varsa) GitHub Latest. Daha yeni kaynak tercih edilir; DNS 11001 yumuşak uyarıdır, UNC karşılaştırması sürer. Ayrı sunucu yok.</p>
+              </div>
+              <div class="data-prep-actions">
+                <button id="dcUygulamaGuncellemeKontrolBtn" class="btn btn-primary" type="button">Uygulama güncellemeleri kontrol et</button>
+                <button id="dcUygulamaGuncellemeApplyBtn" class="btn btn-ghost" type="button" disabled title="Önce kontrol edin">Güncelle &amp; yeniden başlat</button>
+              </div>
+            </div>
+            <p id="dcUygulamaGuncellemeStatus" class="muted" role="status">Henüz kontrol edilmedi.</p>
+            <pre id="dcUygulamaGuncellemeDetail" class="package-update-detail" aria-live="polite">UNC + GitHub + yerel sürüm karşılaştırması burada görünür.</pre>
+          </article>
+          <article class="panel dashboard-card">
+            <div class="dashboard-card-head operations-head-actions">
+              <div>
                 <h3>GitHub’dan çek</h3>
-                <p class="muted">PAT yalnız bu PC’de DPAPI/Secrets (Hermes gibi). Karşılaştırma: published_at / sha256 / release_id — GitHub-only değil.</p>
+                <p class="muted">PAT yalnız bu PC’de DPAPI/Secrets (Hermes gibi). Karşılaştırma: published_at / sha256 / release_id — GitHub-only değil. Yukarıdaki «Uygulama güncellemeleri kontrol et» açıkça hem UNC hem GitHub’ı tarar; bu satır UNC’ye yazma odaklıdır.</p>
               </div>
               <div class="data-prep-actions">
                 <button id="dcAktifGhCompareBtn" class="btn btn-ghost" type="button">Karşılaştır</button>

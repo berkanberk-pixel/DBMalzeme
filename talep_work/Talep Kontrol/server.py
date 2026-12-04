@@ -2317,6 +2317,203 @@ def aktif_github_pull_and_prepare(*, force_github: bool = False, dry_run: bool =
     }
 
 
+def uygulama_guncelleme_kontrol(*, apply_github_if_newer: bool = True, dry_run: bool = False):
+    """Explicit dual-source update check (Veri Merkezi button).
+
+    Always compares UNC Aktif manifest vs local son_kurulum / running release.
+    Also probes GitHub Latest aktif-* when a PAT exists. Prefers the newer of
+    UNC vs GitHub (published_utc / sha / release_id) — never skips a newer
+    GitHub merely because UNC is reachable. DNS/11001 is soft: still use UNC
+    if newer than local. When GitHub is newer and reachable, syncs to UNC then
+    returns the existing package-update apply path (no new server).
+    """
+    aktif_github_require_admin()
+    _share, aktif_root, _publish = _aktif_share_roots()
+    profile = github_aktif_pull.public_status()
+    github_dns_failed = False
+    github_soft_note = ''
+    synced = False
+    sync_message = ''
+    compare_public = None
+
+    # 1) Soft dual compare (no UNC write yet).
+    try:
+        raw = github_aktif_pull.compare_sources(
+            aktif_root=aktif_root,
+            download_for_compare=False,
+        )
+        compare_public = github_aktif_pull.public_compare(raw)
+    except Exception as exc:
+        compare_public = {
+            'unc': github_aktif_pull.read_unc_candidate(aktif_root),
+            'github': {
+                'source': 'github',
+                'reachable': False,
+                'error': str(exc),
+                'releaseId': '',
+            },
+            'preferred': 'unc' if aktif_root else 'none',
+            'reason': 'compare_exception',
+            'applySource': 'unc' if aktif_root else None,
+            'message': str(exc),
+            'hasSecret': bool(profile.get('hasSecret')),
+            'repo': profile.get('repo') or github_aktif_pull.DEFAULT_REPO,
+        }
+
+    gh_side = (compare_public or {}).get('github') or {}
+    unc_side = (compare_public or {}).get('unc') or {}
+    gh_err = str(gh_side.get('error') or '')
+    if github_aktif_pull.is_dns_or_name_resolution_error(gh_err):
+        github_dns_failed = True
+        github_soft_note = (
+            'GitHub erişilemedi (DNS/ad çözümleme). UNC Aktif ↔ yerel karşılaştırma sürdürüldü.'
+        )
+    elif gh_err and not gh_side.get('reachable'):
+        if 'jeton' in gh_err.casefold() or 'token' in gh_err.casefold() or not profile.get('hasSecret'):
+            github_soft_note = 'GitHub jetonu yok veya okunamadı; yalnız UNC Aktif ↔ yerel karşılaştırıldı.'
+        else:
+            github_soft_note = 'GitHub erişilemedi: ' + gh_err[:220]
+
+    preferred = (compare_public or {}).get('preferred')
+    apply_source = (compare_public or {}).get('applySource')
+
+    # 2) If GitHub is newer and reachable → pull onto UNC (prefer newer; do not skip GH).
+    if (
+        apply_github_if_newer
+        and preferred == 'github'
+        and apply_source == 'github'
+        and gh_side.get('reachable')
+        and not gh_err
+        and profile.get('hasSecret')
+        and aktif_root is not None
+    ):
+        try:
+            sync_result = github_aktif_pull.check_and_sync(
+                aktif_root=aktif_root,
+                force_github=False,
+                dry_run=dry_run,
+            )
+            compare_public = github_aktif_pull.public_compare(sync_result)
+            synced = bool(sync_result.get('synced'))
+            sync_message = str(sync_result.get('message') or '')
+            preferred = (compare_public or {}).get('preferred') or preferred
+            apply_source = (compare_public or {}).get('applySource') or apply_source
+        except Exception as exc:
+            sync_message = 'GitHub → UNC çekme başarısız: ' + str(exc)
+            # Fall through: still report UNC vs local so the admin is not stuck.
+
+    # 3) Local package-update path (UNC manifest vs son_kurulum / running bits).
+    update = package_update_status(write_marker=True)
+    local_rel = str(update.get('localReleaseId') or '')
+    unc_rel = str(update.get('remoteReleaseId') or unc_side.get('releaseId') or '')
+    gh_rel = str(gh_side.get('releaseId') or '')
+
+    can_apply = bool(
+        update.get('updateAvailable')
+        and update.get('reason') == 'guncelleme_hazir'
+        and update.get('applyOnNextLaunch') is not False
+        and not update.get('error')
+    )
+
+    status = 'hata'
+    status_tr = ''
+    if update.get('reason') == 'guncel' and not synced:
+        status = 'guncel'
+        status_tr = 'Uygulama güncel' + (f' ({unc_rel}).' if unc_rel else '.')
+        if github_dns_failed:
+            status_tr += ' ' + github_soft_note
+        elif github_soft_note and not gh_side.get('reachable'):
+            status_tr += ' ' + github_soft_note
+    elif can_apply and github_dns_failed:
+        status = 'github_dns_unc_yeni'
+        status_tr = (
+            f'GitHub erişilemedi (DNS) ama UNC’de yeni paket var ({unc_rel}). '
+            'Yerel kurulum için «Güncelle & yeniden başlat» veya uygulamayı kapatıp AUTO_BASLAT ile açın.'
+        )
+    elif can_apply and synced:
+        status = 'github_yeni_cekildi'
+        status_tr = (
+            f'GitHub daha yeniydi; UNC’ye çekildi ({unc_rel or gh_rel}). '
+            'Yerel kurulum hazır — «Güncelle & yeniden başlat» veya kapatıp AUTO_BASLAT.'
+        )
+    elif can_apply and (
+        preferred in ('unc', 'yalniz_unc', 'equal')
+        or apply_source == 'unc'
+        or (not gh_side.get('reachable') and bool(unc_rel))
+    ):
+        # Halit: «Kontrol et/çek» yalnız GitHub→UNC; ağ > yerel iken UNC→yerel şart.
+        status = 'unc_yerel_yeni'
+        status_tr = (
+            f'Ağ Aktif yerelden yeni ({unc_rel}'
+            + (f'; yerel {local_rel}' if local_rel else '')
+            + '). GitHub→UNC yazılmadı (UNC tercih/eşit veya GH eski). '
+            'UNC→yerel kurulum hazır — «Güncelle & yeniden başlat» veya kapatıp AUTO_BASLAT.'
+        )
+        if github_soft_note:
+            status_tr += ' ' + github_soft_note
+    elif can_apply:
+        status = 'yeni_paket'
+        src = 'GitHub→UNC' if synced else 'Aktif'
+        if preferred == 'github' and not synced and gh_side.get('reachable'):
+            src = 'GitHub (UNC’ye yazılamadı; ağ paketi yine de yeni)'
+        status_tr = (
+            f'Yeni paket var ({unc_rel or gh_rel}). Kaynak: {src}. '
+            'Yerel kurulum için «Güncelle & yeniden başlat» veya kapatıp AUTO_BASLAT.'
+        )
+    elif update.get('reason') == 'paket_bozuk':
+        status = 'hata'
+        status_tr = 'UNC’de yeni sürüm görünüyor ama ZIP bozuk/eksik: ' + str(update.get('error') or '')
+    elif update.get('reason') in ('yayin_yok', 'update_share_yok', 'otomatik_kapali', 'manifest_gecersiz'):
+        status = 'hata'
+        reason_tr = {
+            'yayin_yok': 'Aktif yayın / manifest bulunamadı.',
+            'update_share_yok': 'update_share yapılandırılmamış.',
+            'otomatik_kapali': 'Otomatik güncelleme kapalı (config).',
+            'manifest_gecersiz': 'Aktif manifest geçersiz.',
+        }.get(update.get('reason'), update.get('reason') or 'bilinmiyor')
+        status_tr = 'Güncelleme kontrolü: ' + reason_tr
+        if github_soft_note:
+            status_tr += ' ' + github_soft_note
+    elif update.get('reason') == 'kontrol_basarisiz':
+        status = 'hata'
+        status_tr = 'Güncelleme kontrolü başarısız: ' + str(update.get('error') or '')
+    else:
+        # Local already matches UNC after optional GH sync, or no apply needed.
+        if update.get('reason') == 'guncel':
+            status = 'guncel'
+            status_tr = 'Uygulama güncel' + (f' ({unc_rel}).' if unc_rel else '.')
+            if synced:
+                status_tr = f'UNC GitHub ile hizalandı; yerel zaten güncel ({unc_rel or local_rel}).'
+        else:
+            status = 'hata'
+            status_tr = 'Güncelleme durumu: ' + str(update.get('reason') or 'bilinmiyor')
+            if update.get('error'):
+                status_tr += ' — ' + str(update['error'])
+
+    if sync_message and status in ('github_yeni_cekildi', 'yeni_paket', 'hata') and sync_message not in status_tr:
+        # Keep sync detail for the detail pane; do not drown the short status.
+        pass
+
+    return {
+        **profile,
+        'status': status,
+        'statusTr': status_tr,
+        'githubDnsFailed': github_dns_failed,
+        'githubSoftNote': github_soft_note,
+        'synced': synced,
+        'syncMessage': sync_message,
+        'preferred': preferred,
+        'applySource': apply_source,
+        'compare': compare_public,
+        'packageUpdate': update,
+        'canApply': can_apply,
+        'localReleaseId': local_rel,
+        'uncReleaseId': unc_rel,
+        'githubReleaseId': gh_rel,
+        'message': status_tr,
+    }
+
+
 def package_update_schedule_apply(*, shutdown_callback=None):
     """Dilim A fallback: host WebView yoksa arka planda shutdown→apply→AUTO_BASLAT.
 
@@ -6953,6 +7150,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json({'ok':False,'error':str(exc)},400)
             except Exception as exc:
                 return self._send_json({'ok':False,'error':str(exc)},500)
+        if parsed.path=='/api/data-center/aktif-admin/uygulama-guncelleme-kontrol':
+            try:
+                aktif_github_require_admin()
+                payload={}
+                try:payload=self._read_json(max_bytes=64*1024) or {}
+                except Exception:payload={}
+                apply_gh=payload.get('applyGithubIfNewer')
+                if apply_gh is None:
+                    apply_gh=payload.get('apply_github_if_newer')
+                if apply_gh is None:
+                    apply_gh=True
+                dry=bool(payload.get('dryRun') or payload.get('dry_run'))
+                return self._send_json({
+                    'ok':True,
+                    **uygulama_guncelleme_kontrol(apply_github_if_newer=bool(apply_gh), dry_run=dry),
+                })
+            except PermissionError as exc:
+                return self._send_json({'ok':False,'code':'AD_ADMIN_REQUIRED','error':str(exc)},403)
+            except ValueError as exc:
+                return self._send_json({'ok':False,'error':str(exc)},400)
+            except Exception as exc:
+                return self._send_json({'ok':False,'error':str(exc)},500)
         if parsed.path=='/api/source-select-file':
             try:
                 payload=self._read_json(max_bytes=64*1024);result=stage_source_file(payload.get('source'),user_context().get('login') or 'DATA_MANAGER')
@@ -7131,7 +7350,7 @@ class Handler(BaseHTTPRequestHandler):
                 q=urllib.parse.parse_qs(parsed.query);path=_data_prep_find_output((q.get('batch') or [''])[0],(q.get('file') or [''])[0]);body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','text/csv; charset=utf-8');self.send_header('Content-Disposition',f'attachment; filename="{path.name}"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers();self.wfile.write(body);return
             except Exception as exc:return self._send_json({'ok':False,'error':str(exc)},404)
         if route == '/api/health':
-            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True, 'aktifGithubPull': True, 'hermesAiPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
+            return self._send_json({'ok': True, 'app': 'Talep Kontrol', 'version': APP_VERSION, 'build': APP_BUILD, 'sessionId':os.environ.get('TALEP_GUI_SESSION',''), 'servicePid':os.getpid(), 'capabilities': {'dashboard': True, 'dashboardDetails': True, 'csvArchive': True, 'csvSources': True, 'contentDetection': True, 'settings': True, 'exemptions': True, 'fastDataEngine': True, 'serverPaging': True, 'parquet': True, 'indexedQueries': True, 'controlHistory': True, 'localControlReadIndex': True, 'dataArchitectureV2': True, 'dataCenter': True, 'dataIntegrity': True, 'qualityChecks': True, 'atomicActiveBuild': True, 'rulesetTrace': True, 'sourceUpdateApproval': True, 'projectLifecycle': True, 'operationsArchive': True, 'itemLevelDecision': True, 'workTypeOperations': True, 'notifications': True, 'notificationClear': True, 'windowsSession': True, 'userResponsibilities': True, 'manualTesisProject': True, 'mb51Reconciliation': True, 'dataPreparation': True, 'tesisHistoryV2': True, 'worktypeReportsV2': True, 'reservationComboboxV2': True, 'tesisPreflightV2': True, 'packageUpdateStatus': True, 'packageUpdateApply': True, 'aktifAdminPanel': True, 'aktifGithubPull': True, 'uygulamaGuncellemeKontrol': True, 'hermesAiPanel': True}, 'recordSecurity': record_security_status(), 'engineBuild': _engine_build_state()})
         if route == '/api/package-update/status':
             try:
                 q=urllib.parse.parse_qs(parsed.query)
