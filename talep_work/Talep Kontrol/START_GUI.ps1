@@ -464,7 +464,7 @@ try {
         try { $loaded.Dispose() } catch {}
     }
     function Update-SplashBrandRock {
-        # Fluid left/right rock of the logo panel (rotate + soft sway). Keep brand; don't overdo.
+        # Subtle brand rock (older feel) with smooth ease-in-out — continuous timer, no harsh snap.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
         $w=[Math]::Max(1,[int]$script:brandLayout.Width)
@@ -481,30 +481,32 @@ try {
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
-        # ~2.9s cycle reads clearly on splash without feeling frantic.
-        $period=2.9
+        # ~3.4s cycle: calm older-brand pace; still alive on the 40ms timer.
+        $period=3.4
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
-        # Fundamental + soft 3rd harmonic → fluid turnaround, less mechanical.
-        $wave=[Math]::Sin($phase)+0.1*[Math]::Sin(3.0*$phase)
-        $angle=5.5*$wave
-        $sway=[int][Math]::Round(10.0*$wave)
+        # Pure sine → natural ease-in-out at turnarounds (no 3rd-harmonic snap).
+        $wave=[Math]::Sin($phase)
+        # Subtle amplitude (~pre-aggressive GIF wobble); livelier via fluid continuous draw.
+        $angle=2.6*$wave
+        # Sub-pixel sway inside the draw transform (avoids integer Left jitter).
+        $swayX=3.5*$wave
         $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
         try {
             $g.Clear([Drawing.Color]::Transparent)
             $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
             $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-            $g.TranslateTransform(($w/2.0),($h/2.0))
+            $g.TranslateTransform(($w/2.0)+$swayX,($h/2.0))
             $g.RotateTransform([single]$angle)
-            # Margin so ±5.5° corners stay inside the panel.
-            $pad=0.90
+            # Margin so ±2.6° corners stay inside the panel (tighter than ±5.5° era).
+            $pad=0.94
             $src=$script:brandMaster
             $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
             $dw=$src.Width*$scale
             $dh=$src.Height*$scale
             $g.DrawImage($src,[single](-$dw/2.0),[single](-$dh/2.0),[single]$dw,[single]$dh)
         } finally { $g.Dispose() }
-        $brand.Left=[int]$script:brandLayout.Left+$sway
+        $brand.Left=[int]$script:brandLayout.Left
         $brand.Top=[int]$script:brandLayout.Top
         $brand.Invalidate()
     }
