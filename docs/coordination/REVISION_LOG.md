@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-PF-001 — 2026-12-04 — Splash PixelFormat enum (START_GUI crash)
+
+- Halit / DTK-56: Release `talep-c1409f6afdd1bb06` açılışında `Talep Kontrol açılamadı` — `Bitmap` argüman 2'ye `"[Drawing.Imaging.PixelFormat]::Format32bppArgb"` stringi gidiyordu.
+- Kök: `New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb` (parensiz) PowerShell'de enum ifadesini stringleştirir.
+- Düzeltme: `New-Object Drawing.Bitmap(..., [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)` — `brandMaster` + `brandRockBitmap` (rock animasyonu aynı).
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (ctor/enum kilidi).
+- PR branch: `cursor/splash-pixelformat-fix-4e63` (merge yok).
+
 ## DEPO-BIRIM-003 — 2026-12-03 — Kaynak-hedef depo/birim (5100135843)
 
 - Halit / DTK-53: Kontrol Et toast `…5100135843: Rezervasyon/malzeme için tek bir kaynak-hedef depo ve birim doğrulanamadı` (istemci `talep-d989929f5be9476c` = #28/#30 sonrası).
