@@ -1,5 +1,41 @@
 # Revizyon günlüğü
 
+## SPLASH-YAW-002 — 2026-12-08 — Softer Y-yaw ±3.5° / 4.0s
+
+- Halit: yaw yönü OK; motion **daha yumuşak / smooth / hafif** — amp ~±3–4°, gentler period; early presence korunur.
+- Yer: `Update-SplashBrandRock` — `$yawDeg=3.5*$wave`, `$period=4.0`, `$focal=$hw*3.2`; single-piece; keyed; no İletim.
+- Test: `test_native_splash_logo_rock_motion` (±3.5° / 4.0s; not ±5.5° / 3.0s).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok).
+
+## SPLASH-YAW-001 — 2026-12-08 — Single-piece Y-axis yaw ±5.5°
+
+- Halit / DTK-63: **ONE** logo piece; motion = rotation about **vertical (Y)** ±5.5° (default; not mid-split / opposing pulse).
+- Yer: `Update-SplashBrandRock` — perspective `DrawImage` parallelogram (`$yawDeg=5.5*$wave`, `$focal=$hw*2.6`); keyed splash; no İletim.
+- Test: `test_native_splash_logo_rock_motion` (`$yawDeg` + `$destPts`; no `$pulseL`/`$midSrc`).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok).
+
+## SPLASH-INOUT-002 — 2026-12-08 — Opposing L/R içe–dışa (ters yönde)
+
+- Halit / DTK-63: Sol ve sağ **birlikte** uniform scale olmasın; **ters yönde** — left `$pulseL=1±0.09·sin`, right `$pulseR=1∓0.09·sin` (3.0s).
+- Yer: `Update-SplashBrandRock` — brand mid-split `DrawImage` halves about vertical midline.
+- Test: `test_native_splash_logo_rock_motion` (`$pulseL`/`$pulseR`; no uniform `$pulse=`).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok).
+
+## SPLASH-INOUT-001 — 2026-12-08 — Halit A: keyed splash + içe–dışa scale pulse
+
+- Halit / DTK-63: **A** true-first brand splash; motion **içe–dışa** (scale toward/away), not L/R ±5.5° tilt; **no** HTML «İletim Direkleri» stage.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — keyed `$splash.BackColor=$script:splashKey`; first pass used uniform `$pulse` (superseded by SPLASH-INOUT-002).
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (pulse + keyed; no RotateTransform / İletim).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok — görsel onay).
+
+## SPLASH-AKTIF-001 — 2026-12-08 — Splash first rock + İletim Direkleri Aktif sync
+
+- Halit / DTK-63: Splash animasyonlarını **ilk hale** (belirgin tek eksen ±5.5° / 3.0s / saf sin) + yalnız «İletim Direkleri» arka planına çevir.
+- Kaynak (`talep_work/.../START_GUI.ps1`): PR #48 / SPLASH-BG-001 ile zaten doğruydu; multi-axis / 20 stil yok; motion değişmedi.
+- Sapma: repo `Aktif/` hâlâ Dec-1 `talep-b3073d428a6f2434` (rock/İletim yok, GIF logo). Yeni paket `talep-d99733afbddeeba3` kaynak overlay ile senkronlandı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` + `test_native_splash_loader_dots_compact` OK.
+- PR branch: `cursor/splash-first-restore-94ff` (merge yok).
+
 ## SPLASH-BG-001 — 2026-12-04 — İletim Direkleri splash background + first rock
 
 - Halit / DTK-62 follow-up: İlk tek eksen logo rock kalsın; ayrıca HTML `Talep_Kontrol_20_Acilis_Modeli.html` içinden yalnız **«İletim Direkleri»** (`iletim-direkleri` / `transmissionTowers`) splash arka plan / açılış animasyonu olsun (20 stil random yok).
