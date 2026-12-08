@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-c9ec9d03e0612f85",
-  "package": "Paketler/talep-c9ec9d03e0612f85/TalepKontrol.zip",
-  "sha256": "b0d7bb6cf606e84ac10858d37fd5ba11d518adda4c3d9e75cb2e97a98d36a2f2",
-  "size_bytes": 55451534,
-  "published_utc": "2026-12-08T09:51:03.232620+00:00",
-  "notes": "DTK-63 Halit A: single-piece Y-axis yaw ±5.5° keyed splash",
-  "published_by": "cursor-agent:splash-a-yaw",
+  "release_id": "talep-64b4a235a1d90ba9",
+  "package": "Paketler/talep-64b4a235a1d90ba9/TalepKontrol.zip",
+  "sha256": "6c4e77e4dcc8e338f04a760d04a773f28576dd80bcf91cb5b26aef9f45228ae0",
+  "size_bytes": 55451554,
+  "published_utc": "2026-12-08T10:00:39.445511+00:00",
+  "notes": "DTK-63 Halit A: soft single-piece Y-yaw ±3.5° / 4.0s keyed splash",
+  "published_by": "cursor-agent:splash-a-yaw-soft",
   "approval": "CI_AUTO_PUBLISH"
 }

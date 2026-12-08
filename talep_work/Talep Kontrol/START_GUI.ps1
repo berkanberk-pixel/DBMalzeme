@@ -465,7 +465,7 @@ try {
         try { $loaded.Dispose() } catch {}
     }
     function Update-SplashBrandRock {
-        # Single-piece logo: rotation about the vertical (Y) axis ±5.5° (perspective yaw).
+        # Single-piece logo: soft Y-axis yaw (±3.5°, ~4.0s) — lighter than ±5.5° / 3.0s.
         # Not mid-split / opposing pulses; not Z-tilt rock; not multi-axis / random styles.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
@@ -483,13 +483,13 @@ try {
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
-        # ~3.0s cycle: same early first-version pace.
-        $period=3.0
+        # Gentler ~4.0s cycle — early presence, less aggressive pace.
+        $period=4.0
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
         # Pure sine → natural ease-in-out at turnarounds.
         $wave=[Math]::Sin($phase)
-        # Yaw amplitude matches first-version feel (±5.5°).
-        $yawDeg=5.5*$wave
+        # Soft yaw amplitude (±3.5°) — Halit: daha yumuşak / hafif.
+        $yawDeg=3.5*$wave
         $yawRad=$yawDeg*([Math]::PI/180.0)
         $cosY=[Math]::Cos($yawRad)
         $sinY=[Math]::Sin($yawRad)
@@ -505,8 +505,8 @@ try {
             $base=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
             $hw=($src.Width*$base)/2.0
             $hh=($src.Height*$base)/2.0
-            # Perspective camera distance (keeps ±5.5° yaw readable as depth, not a flat squash).
-            $focal=$hw*2.6
+            # Softer perspective (higher focal) so small yaw stays light, not punchy.
+            $focal=$hw*3.2
             # Project one corner after rotateY: x'=x·cos, z'=x·sin, then X=x'·f/(f−z), Y=y·f/(f−z).
             $zL=(-$hw)*$sinY
             $zR=($hw)*$sinY
