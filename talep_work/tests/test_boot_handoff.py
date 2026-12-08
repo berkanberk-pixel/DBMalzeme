@@ -64,42 +64,34 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('NavigationCompleted', ps1)
 
     def test_native_splash_logo_rock_motion(self):
-        """Halit: first-version logo rock + İletim Direkleri bg (not all 20 styles)."""
+        """Halit A: keyed splash + içe–dışa scale pulse (no İletim stage / no L/R tilt)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
         rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
-        bg = ps1[ps1.index('function Update-SplashIletimDirekleri'):ps1.index('function Update-SplashBrandRock')]
         self.assertIn('function Update-SplashBrandRock', ps1)
-        self.assertIn('RotateTransform', rock)
         self.assertIn('brandMaster', ps1)
-        # Prominent ±5.5° feel, smoothed: pure sin + TranslateTransform float (not soft ±2.6°/3.4s).
+        # İçe–dışa scale pulse: 3.0s, pure sin, ±~9% (early prominent intensity).
         self.assertIn('$period=3.0', rock)
-        self.assertIn('$angle=5.5*$wave', rock)
-        self.assertIn('$swayX=10.0*$wave', rock)
         self.assertIn('$wave=[Math]::Sin($phase)', rock)
-        self.assertNotIn('$period=3.4', rock)
-        self.assertNotIn('2.6*$wave', rock)
-        self.assertNotIn('Sin(3.0*$phase)', rock)
-        # Sway lives in TranslateTransform (float); panel Left stays layout-stable.
-        self.assertIn('TranslateTransform(($w/2.0)+$swayX,($h/2.0))', rock)
+        self.assertIn('$pulse=1.0+0.09*$wave', rock)
+        self.assertIn('$pad=0.88', rock)
+        self.assertIn('TranslateTransform(($w/2.0),($h/2.0))', rock)
         self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
-        self.assertNotIn('$brand.Left=[int]$script:brandLayout.Left+$sway', rock)
-        # Single HTML opening style as splash background — İletim Direkleri only.
-        self.assertIn('function Update-SplashIletimDirekleri', ps1)
-        self.assertIn('iletim-direkleri', ps1)
-        self.assertIn('İletim Direkleri', ps1)
-        self.assertIn('$elapsed/1.6', bg)
-        self.assertIn('X=168.0', bg)
-        self.assertIn('X=780.0', bg)
-        self.assertIn('X=873.0', bg)
-        self.assertIn('Update-SplashIletimDirekleri', ps1[ps1.index('$timer.Add_Tick'):])
-        # Not the PR #47 random 20-style / multi-axis path.
+        # Not left-right angular rock / sway.
+        self.assertNotIn('RotateTransform', rock)
+        self.assertNotIn('$angle=5.5*$wave', rock)
+        self.assertNotIn('$swayX=', rock)
+        self.assertNotIn('$period=3.4', rock)
+        self.assertNotIn('Sin(3.0*$phase)', rock)
+        # Keyed splash; no HTML İletim Direkleri stage / 20-style catalog.
+        self.assertIn('$splash.BackColor=$script:splashKey', ps1)
+        self.assertNotIn('function Update-SplashIletimDirekleri', ps1)
+        self.assertNotIn('iletim-direkleri', ps1)
+        self.assertNotIn('X=168.0', ps1)
         self.assertNotIn('$script:splashOpeningStyles', ps1)
-        self.assertNotIn('Get-Random', bg)
         self.assertNotIn('Get-SplashProjectedPoint', ps1)
         self.assertNotIn('$yaw=', rock)
         self.assertNotIn('$strips=14', rock)
-        # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object),
-        # not a stringified "[Drawing.Imaging.PixelFormat]::Format32bppArgb".
+        # Bitmap ctor must get a real PixelFormat enum (parenthesized New-Object).
         self.assertIn(
             'New-Object Drawing.Bitmap($loaded.Width,$loaded.Height,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)',
             ps1,
@@ -116,13 +108,12 @@ class BootHandoffTests(unittest.TestCase):
             'New-Object Drawing.Bitmap $w,$h,[Drawing.Imaging.PixelFormat]::Format32bppArgb',
             ps1,
         )
-        # Code drives rock from static banner; GIF is fallback/packaged asset only.
         brand = ROOT / 'assets' / 'brand'
         self.assertTrue((brand / 'talep-kontrol-banner.png').is_file())
         self.assertTrue((brand / 'talep-kontrol-acilis.gif').is_file())
-        # Prefer banner path over forcing GIF into PictureBox ImageAnimator.
         self.assertIn("$brandFile=$LogoFile", ps1)
         self.assertIn('Update-SplashBrandRock', ps1[ps1.index('$timer.Add_Tick'):])
+        self.assertNotIn('Update-SplashIletimDirekleri', ps1[ps1.index('$timer.Add_Tick'):])
 
     def test_native_splash_loader_dots_compact(self):
         """Halit / DTK-51: three cyan loader dots smaller/less prominent; rock stays."""

@@ -116,8 +116,6 @@ $script:brandStream = $null
 $script:brandMaster = $null
 $script:brandRockBitmap = $null
 $script:brandLayout = @{ Left = 0; Top = 0; Width = 320; Height = 150 }
-# HTML «İletim Direkleri» opening style — splash background only (logo rock stays separate).
-$script:splashBgBitmap = $null
 $script:detailCycle = 0
 $script:statusCount = 0
 $script:navigationReady = $false
@@ -433,10 +431,9 @@ try {
     $splash.Dock=[System.Windows.Forms.DockStyle]::None
     $splash.AutoScroll=$false
     $hostPanel.AutoScroll=$false
-    # Opaque navy stage during splash so «İletim Direkleri» + Transparent labels
-    # composite over the HTML-model background (not the chroma-key cut-out).
+    # Keyed splash stage (TransparencyKey cut-out). Halit A: no HTML «İletim Direkleri» stage.
     # TransparencyKey is cleared when the workspace opens.
-    $splash.BackColor=[Drawing.Color]::FromArgb(11,32,50)
+    $splash.BackColor=$script:splashKey
     $hostPanel.Controls.Add($splash)
     # Recalculate at every window state/size change, including edge dragging.
     $window.Add_Resize({Sync-DesktopContentBounds})
@@ -444,215 +441,7 @@ try {
     $window.Add_Shown({Sync-DesktopContentBounds})
     Sync-DesktopContentBounds
 
-    # Opening background: only HTML «İletim Direkleri» (not the 20-style random set).
-    # Design space matches Talep_Kontrol_20_Acilis_Modeli.html W=960 H=540; logo rock stays on top.
-    $splashBg=New-Object System.Windows.Forms.PictureBox
-    $splashBg.SizeMode='Normal'
-    $splashBg.BackColor=[Drawing.Color]::FromArgb(11,32,50)
-    $splashBg.Dock=[System.Windows.Forms.DockStyle]::None
-    $splash.Controls.Add($splashBg)
-    $splashBg.SendToBack()
-    function Get-SplashClamp01([double]$v){
-        if($v -lt 0){return 0.0}
-        if($v -gt 1){return 1.0}
-        return $v
-    }
-    function Get-SplashEase([double]$t){
-        $n=Get-SplashClamp01 $t
-        return $n*$n*(3.0-2.0*$n)
-    }
-    function Get-SplashPhase([double]$t,[double]$start,[double]$end){
-        $span=$end-$start
-        if([Math]::Abs($span) -lt 1e-9){return 0.0}
-        return (Get-SplashEase (($t-$start)/$span))
-    }
-    function Get-SplashMix([double]$a,[double]$b,[double]$t){
-        return $a+($b-$a)*$t
-    }
-    function Get-SplashTint([string]$name,[double]$alpha){
-        $a=[int][Math]::Round(255.0*(Get-SplashClamp01 $alpha))
-        switch($name){
-            'blue'  { return [Drawing.Color]::FromArgb($a,62,149,227) }
-            'azure' { return [Drawing.Color]::FromArgb($a,92,187,246) }
-            'cyan'  { return [Drawing.Color]::FromArgb($a,69,221,236) }
-            'mint'  { return [Drawing.Color]::FromArgb($a,98,235,203) }
-            'ice'   { return [Drawing.Color]::FromArgb($a,188,246,255) }
-            default { return [Drawing.Color]::FromArgb($a,62,149,227) }
-        }
-    }
-    function Add-SplashPolyPath([Drawing.Graphics]$g,[Drawing.PointF[]]$pts,[string]$tint,[double]$alpha,[double]$width,[bool]$closed){
-        if($null -eq $pts -or $pts.Length -lt 2 -or $alpha -le 0.002){return}
-        $pen=New-Object Drawing.Pen((Get-SplashTint $tint $alpha),[single][Math]::Max(0.5,$width))
-        $pen.LineJoin=[Drawing.Drawing2D.LineJoin]::Round
-        $pen.StartCap=[Drawing.Drawing2D.LineCap]::Round
-        $pen.EndCap=[Drawing.Drawing2D.LineCap]::Round
-        try {
-            if($closed){ $g.DrawPolygon($pen,$pts) } else { $g.DrawLines($pen,$pts) }
-        } finally { $pen.Dispose() }
-    }
-    function Add-SplashBeacon([Drawing.Graphics]$g,[single]$x,[single]$y,[double]$strength,[string]$tint){
-        if($strength -le 0.002){return}
-        foreach($spec in @(@(13.0,0.08,$tint),@(6.0,0.23,$tint),@(2.8,1.0,'ice'))){
-            $r=[double]$spec[0]; $a=[double]$spec[1]*$strength; $tn=[string]$spec[2]
-            if($a -le 0.002){continue}
-            $br=New-Object Drawing.SolidBrush((Get-SplashTint $tn $a))
-            try { $g.FillEllipse($br,[single]($x-$r),[single]($y-$r),[single](2.0*$r),[single](2.0*$r)) }
-            finally { $br.Dispose() }
-        }
-    }
-    function Get-SplashTracePoints([Drawing.PointF[]]$pts,[double]$fraction){
-        $frac=Get-SplashClamp01 $fraction
-        if($null -eq $pts -or $pts.Length -lt 1){ return ,@() }
-        if($frac -le 0){ return ,@($pts[0]) }
-        $dist=0.0
-        for($i=1;$i -lt $pts.Length;$i++){
-            $dx=[double]$pts[$i].X-[double]$pts[$i-1].X
-            $dy=[double]$pts[$i].Y-[double]$pts[$i-1].Y
-            $dist+=[Math]::Sqrt($dx*$dx+$dy*$dy)
-        }
-        $left=$dist*$frac
-        $drawn=New-Object System.Collections.Generic.List[Drawing.PointF]
-        [void]$drawn.Add($pts[0])
-        for($i=1;$i -lt $pts.Length -and $left -gt 0;$i++){
-            $ax=[double]$pts[$i-1].X; $ay=[double]$pts[$i-1].Y
-            $bx=[double]$pts[$i].X; $by=[double]$pts[$i].Y
-            $leg=[Math]::Sqrt(($ax-$bx)*($ax-$bx)+($ay-$by)*($ay-$by))
-            if($leg -le 1e-9){continue}
-            $q=[Math]::Min(1.0,$left/$leg)
-            [void]$drawn.Add((New-Object Drawing.PointF([single](Get-SplashMix $ax $bx $q),[single](Get-SplashMix $ay $by $q))))
-            $left-=$leg
-        }
-        return ,$drawn.ToArray()
-    }
-    function Update-SplashIletimDirekleri {
-        # Port of transmissionTowers() from Talep_Kontrol_20_Acilis_Modeli.html (iletim-direkleri only).
-        if($script:ready -or $script:uiSwapDone){return}
-        $w=[Math]::Max(1,[int]$splash.ClientSize.Width)
-        $h=[Math]::Max(1,[int]$splash.ClientSize.Height)
-        if(-not $script:splashBgBitmap -or $script:splashBgBitmap.Width -ne $w -or $script:splashBgBitmap.Height -ne $h){
-            if($script:splashBgBitmap){
-                if($splashBg.Image -and [object]::ReferenceEquals($splashBg.Image,$script:splashBgBitmap)){
-                    $splashBg.Image=$null
-                }
-                try { $script:splashBgBitmap.Dispose() } catch {}
-            }
-            $script:splashBgBitmap=New-Object Drawing.Bitmap($w,$h,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-            $splashBg.Image=$script:splashBgBitmap
-        }
-        $splashBg.SetBounds(0,0,$w,$h)
-        $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
-        if($elapsed -lt 0){$elapsed=0}
-        # HTML model duration = 1600ms; hold completed frame after first play.
-        $t=Get-SplashClamp01 ($elapsed/1.6)
-        $g=[Drawing.Graphics]::FromImage($script:splashBgBitmap)
-        try {
-            $g.Clear([Drawing.Color]::FromArgb(11,32,50))
-            $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-            # Soft stage glow (HTML .stage radial), then 960×540 design mapped into panel.
-            $glow=New-Object Drawing.Drawing2D.GraphicsPath
-            try {
-                $glow.AddEllipse([single]($w*0.08),[single]($h*0.10),[single]($w*0.84),[single]($h*0.72))
-                $glowBrush=New-Object Drawing.Drawing2D.PathGradientBrush($glow)
-                try {
-                    $glowBrush.CenterColor=[Drawing.Color]::FromArgb(90,22,57,88)
-                    $glowBrush.SurroundColors=@([Drawing.Color]::FromArgb(0,11,32,50))
-                    $g.FillPath($glowBrush,$glow)
-                } finally { $glowBrush.Dispose() }
-            } finally { $glow.Dispose() }
-            $designW=960.0; $designH=540.0
-            $s=[Math]::Min($w/$designW,$h/$designH)
-            $ox=($w-$designW*$s)/2.0
-            $oy=($h-$designH*$s)/2.0
-            $g.TranslateTransform([single]$ox,[single]$oy)
-            $g.ScaleTransform([single]$s,[single]$s)
-            $towers=@(
-                @{ X=168.0; BaseY=402.0; Height=247.0 },
-                @{ X=780.0; BaseY=432.0; Height=272.0 },
-                @{ X=873.0; BaseY=391.0; Height=173.0 }
-            )
-            $armX=New-Object 'double[]' 3
-            $armYArr=New-Object 'double[]' 3
-            for($i=0;$i -lt 3;$i++){
-                $tx=[double]$towers[$i].X; $base=[double]$towers[$i].BaseY; $height=[double]$towers[$i].Height
-                $build=Get-SplashPhase $t (0.02+$i*0.1) (0.67+$i*0.075)
-                if($build -le 0.002){
-                    $armX[$i]=$tx; $armYArr[$i]=$base
-                    continue
-                }
-                $ty=$base-$height*$build
-                $stump=@(
-                    (New-Object Drawing.PointF([single]($tx-47),[single]$base)),
-                    (New-Object Drawing.PointF([single]($tx-21),[single]($base-$height*0.57*$build))),
-                    (New-Object Drawing.PointF([single]($tx-9),[single]($ty+12))),
-                    (New-Object Drawing.PointF([single]$tx,[single]$ty)),
-                    (New-Object Drawing.PointF([single]($tx+9),[single]($ty+12))),
-                    (New-Object Drawing.PointF([single]($tx+21),[single]($base-$height*0.57*$build))),
-                    (New-Object Drawing.PointF([single]($tx+47),[single]$base))
-                )
-                $stumpTint=if($i -eq 1){'mint'}else{'blue'}
-                Add-SplashPolyPath $g $stump $stumpTint (0.56*$build) 1.75 $true
-                for($n=1;$n -lt 6;$n++){
-                    $low=Get-SplashMix $base $ty ($n/6.0)
-                    $high=Get-SplashMix $base $ty (($n+1)/6.0)
-                    $width=Get-SplashMix 46.0 7.0 ($n/6.0)
-                    $upper=Get-SplashMix 46.0 7.0 (($n+1)/6.0)
-                    $lattice=@(
-                        (New-Object Drawing.PointF([single]($tx-$width),[single]$low)),
-                        (New-Object Drawing.PointF([single]($tx+$width),[single]$low)),
-                        (New-Object Drawing.PointF([single]($tx-$upper),[single]$high)),
-                        (New-Object Drawing.PointF([single]($tx+$upper),[single]$high)),
-                        (New-Object Drawing.PointF([single]($tx-$width),[single]$low))
-                    )
-                    Add-SplashPolyPath $g $lattice 'azure' (0.43*$build) 1.0 $false
-                }
-                $armY=$ty+$height*0.2*$build
-                $armSpanTarget=69.0
-                if($i -eq 2){ $armSpanTarget=45.0 }
-                $armW=Get-SplashMix 0.0 $armSpanTarget $build
-                $armPts=@(
-                    (New-Object Drawing.PointF([single]($tx-$armW),[single]($armY+12))),
-                    (New-Object Drawing.PointF([single]$tx,[single]($armY-7))),
-                    (New-Object Drawing.PointF([single]($tx+$armW),[single]($armY+12))),
-                    (New-Object Drawing.PointF([single]($tx-$armW),[single]($armY+12)))
-                )
-                Add-SplashPolyPath $g $armPts 'cyan' (0.86*$build) 1.2 $false
-                $basePts=@(
-                    (New-Object Drawing.PointF([single]($tx-68),[single]$base)),
-                    (New-Object Drawing.PointF([single]($tx+69),[single]$base))
-                )
-                Add-SplashPolyPath $g $basePts 'blue' (0.42*$build) 1.0 $false
-                Add-SplashBeacon $g ([single]$tx) ([single]$ty) (0.62*$build) 'cyan'
-                $armX[$i]=$tx; $armYArr[$i]=$armY+12.0
-            }
-            foreach($yOffset in @(0,1,2)){
-                for($i=0;$i -lt 2;$i++){
-                    $ax=$armX[$i]; $ay=$armYArr[$i]
-                    $bx=$armX[$i+1]; $by=$armYArr[$i+1]
-                    $wire=New-Object 'Drawing.PointF[]' 34
-                    $sagAmp=35.0
-                    if($i -ne 0){ $sagAmp=21.0 }
-                    for($k=0;$k -lt 34;$k++){
-                        $q=$k/33.0
-                        $sag=[Math]::Sin([Math]::PI*$q)*$sagAmp+$yOffset*10.0
-                        $wire[$k]=New-Object Drawing.PointF(
-                            [single](Get-SplashMix $ax $bx $q),
-                            [single]((Get-SplashMix $ay $by $q)+$sag)
-                        )
-                    }
-                    $frac=Get-SplashPhase $t (0.39+$i*0.13) (0.91+$i*0.07)
-                    $drawn=Get-SplashTracePoints $wire $frac
-                    if($drawn -and $drawn.Length -ge 2){
-                        Add-SplashPolyPath $g $drawn 'cyan' 0.47 1.15 $false
-                    }
-                }
-            }
-        } finally { $g.Dispose() }
-        $splashBg.Invalidate()
-    }
-    Update-SplashIletimDirekleri
-
-    # Logo/banner panel: Halit «sağa sola dönen» rock — code-driven (not the cyan dots).
+    # Logo/banner panel: Halit A — true-first brand; motion = içe–dışa scale pulse (not L/R tilt).
     # Static banner is the brand source; GIF asset remains packaged but is not the driver.
     $brand=New-Object System.Windows.Forms.PictureBox
     $brand.SizeMode='Normal';$brand.Width=320;$brand.Height=156
@@ -676,7 +465,8 @@ try {
         try { $loaded.Dispose() } catch {}
     }
     function Update-SplashBrandRock {
-        # Prominent brand rock (±5.5°) with smooth ease-in-out — continuous timer, no harmonic snap.
+        # İçe–dışa (toward/away) scale pulse — early prominent intensity (~±9%, 3.0s, pure sin).
+        # Not left-right angular rock; not multi-axis / random HTML styles.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
         $w=[Math]::Max(1,[int]$script:brandLayout.Width)
@@ -693,27 +483,24 @@ try {
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
-        # ~3.0s cycle: first shared more-visible rock pace (not the soft 3.4s).
+        # ~3.0s cycle: same early first-version pace as the ±5.5° rock era.
         $period=3.0
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
-        # Pure sine → natural ease-in-out at turnarounds (no 3rd-harmonic snap).
+        # Pure sine → natural ease-in-out at turnarounds.
         $wave=[Math]::Sin($phase)
-        # Prominent amplitude (first shared ±5.5° feel); livelier via fluid continuous draw.
-        $angle=5.5*$wave
-        # Sub-pixel sway inside the draw transform (avoids integer Left jitter).
-        $swayX=10.0*$wave
+        # Scale pulse amplitude (~±9%) reads as prominent as the old ±5.5° rock.
+        $pulse=1.0+0.09*$wave
         $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
         try {
             $g.Clear([Drawing.Color]::Transparent)
             $g.SmoothingMode=[Drawing.Drawing2D.SmoothingMode]::AntiAlias
             $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-            $g.TranslateTransform(($w/2.0)+$swayX,($h/2.0))
-            $g.RotateTransform([single]$angle)
-            # Margin so ±5.5° corners stay inside the panel.
-            $pad=0.90
+            $g.TranslateTransform(($w/2.0),($h/2.0))
+            # Base pad leaves room for the outward pulse peak.
+            $pad=0.88
             $src=$script:brandMaster
-            $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
+            $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)*$pulse
             $dw=$src.Width*$scale
             $dh=$src.Height*$scale
             $g.DrawImage($src,[single](-$dw/2.0),[single](-$dh/2.0),[single]$dw,[single]$dh)
@@ -728,7 +515,6 @@ try {
     }
     $splash.Controls.Add($brand)
     $brand.BringToFront()
-    $splashBg.SendToBack()
     $splashClose=New-Object System.Windows.Forms.Button
     $splashClose.Text='X'
     $splashClose.AccessibleName='Açılış ekranını kapat'
@@ -750,7 +536,7 @@ try {
     $detail.BackColor=[Drawing.Color]::Transparent
     $detail.TextAlign='MiddleCenter';$detail.Height=58;$splash.Controls.Add($detail)
     # Three compact cyan dots (Halit: smaller/less prominent than SPLASH-ANIM-001).
-    # Keep soft brightness + mild lift + size pulse; logo rock stays separate.
+    # Keep soft brightness + mild lift + size pulse; brand scale pulse stays separate.
     $script:dotFonts=@(
         (New-Object System.Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
         (New-Object System.Drawing.Font('Segoe UI',13,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
@@ -787,7 +573,6 @@ try {
     $window.Add_Resize({
         $w=$splash.ClientSize.Width;$h=$splash.ClientSize.Height
         if($w -le 0 -or $h -le 0){return}
-        if(-not $script:ready){ Update-SplashIletimDirekleri }
         $brand.Width=[Math]::Min(340,[Math]::Max(260,$w-56))
         $brand.Height=156
         $script:brandLayout=@{
@@ -802,7 +587,6 @@ try {
         $splashClose.Left=[Math]::Max(0,$brand.Width-$splashClose.Width-4)
         $splashClose.Top=4
         $splashClose.BringToFront()
-        $splashBg.SendToBack()
         if(-not $script:ready){ Update-SplashBrandRock }
         $loading.Width=[Math]::Min(475,$w-36)
         $loading.Left=[int](($w-$loading.Width)/2)
@@ -965,8 +749,7 @@ try {
     $timer.Add_Tick({
         if($script:ready){return}
         $script:tickCount++
-        # HTML «İletim Direkleri» background + first-version logo rock (not the three dots).
-        Update-SplashIletimDirekleri
+        # Halit A: keyed splash + içe–dışa brand scale pulse (not the three dots).
         Update-SplashBrandRock
         # Time-based phase (2.6s cycle): smoother than tick-count sine steps.
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
@@ -987,7 +770,7 @@ try {
             if($g -lt 0){$g=0};if($g -gt 255){$g=255}
             if($b -lt 0){$b=0};if($b -gt 255){$b=255}
             $dots[$i].ForeColor=[Drawing.Color]::FromArgb($r,$g,$b)
-            # Motion 2 — mild vertical lift (subtle; logo rock carries presence).
+            # Motion 2 — mild vertical lift (subtle; brand scale pulse carries presence).
             $lift=[int][Math]::Round(-3.0*$ease)
             $dots[$i].Top=$script:dotsLayoutTop+$lift
             # Motion 3 — size pulse via cached fonts (no per-tick Font alloc).

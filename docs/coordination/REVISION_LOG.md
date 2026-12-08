@@ -1,5 +1,12 @@
 # Revizyon günlüğü
 
+## SPLASH-INOUT-001 — 2026-12-08 — Halit A: keyed splash + içe–dışa scale pulse
+
+- Halit / DTK-63: **A** true-first brand splash; motion **içe–dışa** (scale toward/away), not L/R ±5.5° tilt; **no** HTML «İletim Direkleri» stage.
+- Yer: `talep_work/Talep Kontrol/START_GUI.ps1` — keyed `$splash.BackColor=$script:splashKey`; `Update-SplashBrandRock` = `$pulse=1.0+0.09*$wave` / 3.0s / pure sin; İletim GDI+ port removed.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` (pulse + keyed; no RotateTransform / İletim).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok — görsel onay).
+
 ## SPLASH-AKTIF-001 — 2026-12-08 — Splash first rock + İletim Direkleri Aktif sync
 
 - Halit / DTK-63: Splash animasyonlarını **ilk hale** (belirgin tek eksen ±5.5° / 3.0s / saf sin) + yalnız «İletim Direkleri» arka planına çevir.
