@@ -441,7 +441,7 @@ try {
     $window.Add_Shown({Sync-DesktopContentBounds})
     Sync-DesktopContentBounds
 
-    # Logo/banner panel: Halit A — true-first brand; motion = içe–dışa scale pulse (not L/R tilt).
+    # Logo/banner panel: Halit A — true-first brand; içe–dışa with L/R halves in opposite directions.
     # Static banner is the brand source; GIF asset remains packaged but is not the driver.
     $brand=New-Object System.Windows.Forms.PictureBox
     $brand.SizeMode='Normal';$brand.Width=320;$brand.Height=156
@@ -465,8 +465,8 @@ try {
         try { $loaded.Dispose() } catch {}
     }
     function Update-SplashBrandRock {
-        # İçe–dışa (toward/away) scale pulse — early prominent intensity (~±9%, 3.0s, pure sin).
-        # Not left-right angular rock; not multi-axis / random HTML styles.
+        # İçe–dışa opposing halves: left and right scale in opposite directions (ters yönde).
+        # Not uniform whole-logo pulse; not L/R angular rock; not multi-axis / random styles.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
         $w=[Math]::Max(1,[int]$script:brandLayout.Width)
@@ -488,8 +488,9 @@ try {
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
         # Pure sine → natural ease-in-out at turnarounds.
         $wave=[Math]::Sin($phase)
-        # Scale pulse amplitude (~±9%) reads as prominent as the old ±5.5° rock.
-        $pulse=1.0+0.09*$wave
+        # Opposite pulses (~±9%): when left grows, right shrinks (and vice versa).
+        $pulseL=1.0+0.09*$wave
+        $pulseR=1.0-0.09*$wave
         $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
         try {
             $g.Clear([Drawing.Color]::Transparent)
@@ -497,13 +498,27 @@ try {
             $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
             $g.TranslateTransform(($w/2.0),($h/2.0))
-            # Base pad leaves room for the outward pulse peak.
+            # Base pad leaves room for the outward pulse peak on either half.
             $pad=0.88
             $src=$script:brandMaster
-            $scale=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)*$pulse
-            $dw=$src.Width*$scale
-            $dh=$src.Height*$scale
-            $g.DrawImage($src,[single](-$dw/2.0),[single](-$dh/2.0),[single]$dw,[single]$dh)
+            $base=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
+            $midSrc=[int][Math]::Floor($src.Width/2.0)
+            if($midSrc -lt 1){$midSrc=1}
+            $rightSrcW=[Math]::Max(1,$src.Width-$midSrc)
+            # Left half — scale about the vertical midline (right edge of left half at x=0).
+            $sL=$base*$pulseL
+            $dwL=$midSrc*$sL
+            $dhL=$src.Height*$sL
+            $srcRectL=New-Object Drawing.Rectangle(0,0,$midSrc,$src.Height)
+            $dstRectL=New-Object Drawing.RectangleF([single](-$dwL),[single](-$dhL/2.0),[single]$dwL,[single]$dhL)
+            $g.DrawImage($src,$dstRectL,$srcRectL,[Drawing.GraphicsUnit]::Pixel)
+            # Right half — opposite pulse (left edge of right half at x=0).
+            $sR=$base*$pulseR
+            $dwR=$rightSrcW*$sR
+            $dhR=$src.Height*$sR
+            $srcRectR=New-Object Drawing.Rectangle($midSrc,0,$rightSrcW,$src.Height)
+            $dstRectR=New-Object Drawing.RectangleF([single]0,[single](-$dhR/2.0),[single]$dwR,[single]$dhR)
+            $g.DrawImage($src,$dstRectR,$srcRectR,[Drawing.GraphicsUnit]::Pixel)
         } finally { $g.Dispose() }
         $brand.Left=[int]$script:brandLayout.Left
         $brand.Top=[int]$script:brandLayout.Top

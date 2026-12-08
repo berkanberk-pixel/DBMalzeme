@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-8d1d0a0b96d2bf2a",
-  "package": "Paketler/talep-8d1d0a0b96d2bf2a/TalepKontrol.zip",
-  "sha256": "17a5bd4f649c0e6e64d877b8022c1cb7f1dd40e0b2656da1631ad0d07aff4f83",
-  "size_bytes": 55451266,
-  "published_utc": "2026-12-08T09:43:36.366169+00:00",
-  "notes": "DTK-63 Halit A: keyed splash + içe-dışa scale pulse (no İletim stage)",
-  "published_by": "cursor-agent:splash-a-inout",
+  "release_id": "talep-c6368da445180a50",
+  "package": "Paketler/talep-c6368da445180a50/TalepKontrol.zip",
+  "sha256": "570461f22f8f2dae3982ef38d20994676af864544dec4b7af0ce1cb3504ae14e",
+  "size_bytes": 55451543,
+  "published_utc": "2026-12-08T09:47:03.979210+00:00",
+  "notes": "DTK-63 Halit A: keyed splash + opposing L/R içe-dışa pulses",
+  "published_by": "cursor-agent:splash-a-oppose",
   "approval": "CI_AUTO_PUBLISH"
 }

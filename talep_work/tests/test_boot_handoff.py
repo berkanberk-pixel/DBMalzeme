@@ -64,19 +64,22 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('NavigationCompleted', ps1)
 
     def test_native_splash_logo_rock_motion(self):
-        """Halit A: keyed splash + içe–dışa scale pulse (no İletim stage / no L/R tilt)."""
+        """Halit A: keyed splash + opposing L/R içe–dışa pulses (no uniform scale / no tilt)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
         rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
         self.assertIn('function Update-SplashBrandRock', ps1)
         self.assertIn('brandMaster', ps1)
-        # İçe–dışa scale pulse: 3.0s, pure sin, ±~9% (early prominent intensity).
+        # Opposing halves: 3.0s pure sin; left +9% when right -9% (ters yönde).
         self.assertIn('$period=3.0', rock)
         self.assertIn('$wave=[Math]::Sin($phase)', rock)
-        self.assertIn('$pulse=1.0+0.09*$wave', rock)
+        self.assertIn('$pulseL=1.0+0.09*$wave', rock)
+        self.assertIn('$pulseR=1.0-0.09*$wave', rock)
         self.assertIn('$pad=0.88', rock)
+        self.assertIn('$midSrc=', rock)
         self.assertIn('TranslateTransform(($w/2.0),($h/2.0))', rock)
         self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
-        # Not left-right angular rock / sway.
+        # Not uniform whole-logo pulse / angular rock.
+        self.assertNotIn('$pulse=1.0+0.09*$wave', rock)
         self.assertNotIn('RotateTransform', rock)
         self.assertNotIn('$angle=5.5*$wave', rock)
         self.assertNotIn('$swayX=', rock)
