@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## SPLASH-AKTIF-001 — 2026-12-08 — Splash first rock + İletim Direkleri Aktif sync
+
+- Halit / DTK-63: Splash animasyonlarını **ilk hale** (belirgin tek eksen ±5.5° / 3.0s / saf sin) + yalnız «İletim Direkleri» arka planına çevir.
+- Kaynak (`talep_work/.../START_GUI.ps1`): PR #48 / SPLASH-BG-001 ile zaten doğruydu; multi-axis / 20 stil yok; motion değişmedi.
+- Sapma: repo `Aktif/` hâlâ Dec-1 `talep-b3073d428a6f2434` (rock/İletim yok, GIF logo). Yeni paket `talep-d99733afbddeeba3` kaynak overlay ile senkronlandı.
+- Test: `test_boot_handoff.test_native_splash_logo_rock_motion` + `test_native_splash_loader_dots_compact` OK.
+- PR branch: `cursor/splash-first-restore-94ff` (merge yok).
+
 ## SPLASH-BG-001 — 2026-12-04 — İletim Direkleri splash background + first rock
 
 - Halit / DTK-62 follow-up: İlk tek eksen logo rock kalsın; ayrıca HTML `Talep_Kontrol_20_Acilis_Modeli.html` içinden yalnız **«İletim Direkleri»** (`iletim-direkleri` / `transmissionTowers`) splash arka plan / açılış animasyonu olsun (20 stil random yok).

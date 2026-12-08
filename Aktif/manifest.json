@@ -1,10 +1,12 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-b3073d428a6f2434",
-  "package": "Paketler/talep-b3073d428a6f2434/TalepKontrol.zip",
-  "sha256": "c55834cda0a6c62930ab47e4941b0852a8198b143ddeab1e35d4102b068d50cc",
-  "size_bytes": 56831955,
-  "published_utc": "2026-12-01T14:13:17.642955+00:00",
-  "notes": "v1.0.4-f010: Mevcut Kalan = Keşif − MB51 fiili − diğer bekleyen onay (talep öncesi)"
+  "release_id": "talep-d99733afbddeeba3",
+  "package": "Paketler/talep-d99733afbddeeba3/TalepKontrol.zip",
+  "sha256": "2064f50931c833f9794e353a5627c31bd8259fb5196444bc40f8676a710a317c",
+  "size_bytes": 55454011,
+  "published_utc": "2026-12-08T07:38:29.000524+00:00",
+  "notes": "DTK-63: Aktif paket = first-version ±5.5° rock + İletim Direkleri (PR #48 kaynak); stale Dec-1 Aktif senkronu",
+  "published_by": "cursor-agent:splash-first-restore",
+  "approval": "CI_AUTO_PUBLISH"
 }
