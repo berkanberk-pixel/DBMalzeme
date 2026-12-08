@@ -441,7 +441,7 @@ try {
     $window.Add_Shown({Sync-DesktopContentBounds})
     Sync-DesktopContentBounds
 
-    # Logo/banner panel: Halit A — true-first brand; içe–dışa with L/R halves in opposite directions.
+    # Logo/banner panel: Halit A — single-piece brand; yaw about vertical (Y) axis ±5.5°.
     # Static banner is the brand source; GIF asset remains packaged but is not the driver.
     $brand=New-Object System.Windows.Forms.PictureBox
     $brand.SizeMode='Normal';$brand.Width=320;$brand.Height=156
@@ -465,8 +465,8 @@ try {
         try { $loaded.Dispose() } catch {}
     }
     function Update-SplashBrandRock {
-        # İçe–dışa opposing halves: left and right scale in opposite directions (ters yönde).
-        # Not uniform whole-logo pulse; not L/R angular rock; not multi-axis / random styles.
+        # Single-piece logo: rotation about the vertical (Y) axis ±5.5° (perspective yaw).
+        # Not mid-split / opposing pulses; not Z-tilt rock; not multi-axis / random styles.
         if($script:ready -or $script:uiSwapDone){return}
         if(-not $script:brandMaster){return}
         $w=[Math]::Max(1,[int]$script:brandLayout.Width)
@@ -483,14 +483,16 @@ try {
         }
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
         if($elapsed -lt 0){$elapsed=0}
-        # ~3.0s cycle: same early first-version pace as the ±5.5° rock era.
+        # ~3.0s cycle: same early first-version pace.
         $period=3.0
         $phase=($elapsed/$period)*(2.0*[Math]::PI)
         # Pure sine → natural ease-in-out at turnarounds.
         $wave=[Math]::Sin($phase)
-        # Opposite pulses (~±9%): when left grows, right shrinks (and vice versa).
-        $pulseL=1.0+0.09*$wave
-        $pulseR=1.0-0.09*$wave
+        # Yaw amplitude matches first-version feel (±5.5°).
+        $yawDeg=5.5*$wave
+        $yawRad=$yawDeg*([Math]::PI/180.0)
+        $cosY=[Math]::Cos($yawRad)
+        $sinY=[Math]::Sin($yawRad)
         $g=[Drawing.Graphics]::FromImage($script:brandRockBitmap)
         try {
             $g.Clear([Drawing.Color]::Transparent)
@@ -498,27 +500,26 @@ try {
             $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $g.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
             $g.TranslateTransform(($w/2.0),($h/2.0))
-            # Base pad leaves room for the outward pulse peak on either half.
-            $pad=0.88
+            $pad=0.90
             $src=$script:brandMaster
             $base=[Math]::Min(($w*$pad)/[double]$src.Width,($h*$pad)/[double]$src.Height)
-            $midSrc=[int][Math]::Floor($src.Width/2.0)
-            if($midSrc -lt 1){$midSrc=1}
-            $rightSrcW=[Math]::Max(1,$src.Width-$midSrc)
-            # Left half — scale about the vertical midline (right edge of left half at x=0).
-            $sL=$base*$pulseL
-            $dwL=$midSrc*$sL
-            $dhL=$src.Height*$sL
-            $srcRectL=New-Object Drawing.Rectangle(0,0,$midSrc,$src.Height)
-            $dstRectL=New-Object Drawing.RectangleF([single](-$dwL),[single](-$dhL/2.0),[single]$dwL,[single]$dhL)
-            $g.DrawImage($src,$dstRectL,$srcRectL,[Drawing.GraphicsUnit]::Pixel)
-            # Right half — opposite pulse (left edge of right half at x=0).
-            $sR=$base*$pulseR
-            $dwR=$rightSrcW*$sR
-            $dhR=$src.Height*$sR
-            $srcRectR=New-Object Drawing.Rectangle($midSrc,0,$rightSrcW,$src.Height)
-            $dstRectR=New-Object Drawing.RectangleF([single]0,[single](-$dhR/2.0),[single]$dwR,[single]$dhR)
-            $g.DrawImage($src,$dstRectR,$srcRectR,[Drawing.GraphicsUnit]::Pixel)
+            $hw=($src.Width*$base)/2.0
+            $hh=($src.Height*$base)/2.0
+            # Perspective camera distance (keeps ±5.5° yaw readable as depth, not a flat squash).
+            $focal=$hw*2.6
+            # Project one corner after rotateY: x'=x·cos, z'=x·sin, then X=x'·f/(f−z), Y=y·f/(f−z).
+            $zL=(-$hw)*$sinY
+            $zR=($hw)*$sinY
+            $sL=$focal/($focal-$zL)
+            $sR=$focal/($focal-$zR)
+            $xL=(-$hw)*$cosY*$sL
+            $xR=($hw)*$cosY*$sR
+            # Single-piece parallelogram: UL, UR, LL (DrawImage PointF[3] mapping).
+            $ul=New-Object Drawing.PointF([single]$xL,[single](-$hh*$sL))
+            $ur=New-Object Drawing.PointF([single]$xR,[single](-$hh*$sR))
+            $ll=New-Object Drawing.PointF([single]$xL,[single]($hh*$sL))
+            $destPts=[Drawing.PointF[]]@($ul,$ur,$ll)
+            $g.DrawImage($src,$destPts)
         } finally { $g.Dispose() }
         $brand.Left=[int]$script:brandLayout.Left
         $brand.Top=[int]$script:brandLayout.Top
@@ -551,7 +552,7 @@ try {
     $detail.BackColor=[Drawing.Color]::Transparent
     $detail.TextAlign='MiddleCenter';$detail.Height=58;$splash.Controls.Add($detail)
     # Three compact cyan dots (Halit: smaller/less prominent than SPLASH-ANIM-001).
-    # Keep soft brightness + mild lift + size pulse; brand scale pulse stays separate.
+    # Keep soft brightness + mild lift + size pulse; brand Y-yaw stays separate.
     $script:dotFonts=@(
         (New-Object System.Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
         (New-Object System.Drawing.Font('Segoe UI',13,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Point)),
@@ -764,7 +765,7 @@ try {
     $timer.Add_Tick({
         if($script:ready){return}
         $script:tickCount++
-        # Halit A: keyed splash + içe–dışa brand scale pulse (not the three dots).
+        # Halit A: keyed splash + single-piece Y-axis yaw (not the three dots).
         Update-SplashBrandRock
         # Time-based phase (2.6s cycle): smoother than tick-count sine steps.
         $elapsed=([DateTime]::UtcNow-$script:started).TotalSeconds
@@ -785,7 +786,7 @@ try {
             if($g -lt 0){$g=0};if($g -gt 255){$g=255}
             if($b -lt 0){$b=0};if($b -gt 255){$b=255}
             $dots[$i].ForeColor=[Drawing.Color]::FromArgb($r,$g,$b)
-            # Motion 2 — mild vertical lift (subtle; brand scale pulse carries presence).
+            # Motion 2 — mild vertical lift (subtle; brand Y-yaw carries presence).
             $lift=[int][Math]::Round(-3.0*$ease)
             $dots[$i].Top=$script:dotsLayoutTop+$lift
             # Motion 3 — size pulse via cached fonts (no per-tick Font alloc).

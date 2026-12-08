@@ -64,24 +64,25 @@ class BootHandoffTests(unittest.TestCase):
         self.assertIn('NavigationCompleted', ps1)
 
     def test_native_splash_logo_rock_motion(self):
-        """Halit A: keyed splash + opposing L/R içe–dışa pulses (no uniform scale / no tilt)."""
+        """Halit A: keyed splash + single-piece Y-axis yaw ±5.5° (no mid-split)."""
         ps1 = (ROOT / 'START_GUI.ps1').read_text(encoding='utf-8')
         rock = ps1[ps1.index('function Update-SplashBrandRock'):ps1.index('if($script:brandMaster)')]
         self.assertIn('function Update-SplashBrandRock', ps1)
         self.assertIn('brandMaster', ps1)
-        # Opposing halves: 3.0s pure sin; left +9% when right -9% (ters yönde).
+        # Single-piece vertical-axis yaw: 3.0s pure sin, ±5.5°, perspective parallelogram.
         self.assertIn('$period=3.0', rock)
         self.assertIn('$wave=[Math]::Sin($phase)', rock)
-        self.assertIn('$pulseL=1.0+0.09*$wave', rock)
-        self.assertIn('$pulseR=1.0-0.09*$wave', rock)
-        self.assertIn('$pad=0.88', rock)
-        self.assertIn('$midSrc=', rock)
+        self.assertIn('$yawDeg=5.5*$wave', rock)
+        self.assertIn('$focal=$hw*2.6', rock)
+        self.assertIn('$destPts=[Drawing.PointF[]]@($ul,$ur,$ll)', rock)
+        self.assertIn('$g.DrawImage($src,$destPts)', rock)
         self.assertIn('TranslateTransform(($w/2.0),($h/2.0))', rock)
         self.assertIn('$brand.Left=[int]$script:brandLayout.Left', rock)
-        # Not uniform whole-logo pulse / angular rock.
-        self.assertNotIn('$pulse=1.0+0.09*$wave', rock)
+        # Not mid-split / opposing pulses / Z-tilt rock.
+        self.assertNotIn('$pulseL=', rock)
+        self.assertNotIn('$pulseR=', rock)
+        self.assertNotIn('$midSrc=', rock)
         self.assertNotIn('RotateTransform', rock)
-        self.assertNotIn('$angle=5.5*$wave', rock)
         self.assertNotIn('$swayX=', rock)
         self.assertNotIn('$period=3.4', rock)
         self.assertNotIn('Sin(3.0*$phase)', rock)

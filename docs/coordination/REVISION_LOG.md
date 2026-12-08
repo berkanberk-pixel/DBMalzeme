@@ -1,5 +1,12 @@
 # Revizyon günlüğü
 
+## SPLASH-YAW-001 — 2026-12-08 — Single-piece Y-axis yaw ±5.5°
+
+- Halit / DTK-63: **ONE** logo piece; motion = rotation about **vertical (Y)** ±5.5° (default; not mid-split / opposing pulse).
+- Yer: `Update-SplashBrandRock` — perspective `DrawImage` parallelogram (`$yawDeg=5.5*$wave`, `$focal=$hw*2.6`); keyed splash; no İletim.
+- Test: `test_native_splash_logo_rock_motion` (`$yawDeg` + `$destPts`; no `$pulseL`/`$midSrc`).
+- PR branch: `cursor/splash-first-restore-94ff` (#49 draft; merge yok).
+
 ## SPLASH-INOUT-002 — 2026-12-08 — Opposing L/R içe–dışa (ters yönde)
 
 - Halit / DTK-63: Sol ve sağ **birlikte** uniform scale olmasın; **ters yönde** — left `$pulseL=1±0.09·sin`, right `$pulseR=1∓0.09·sin` (3.0s).

@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "product": "Talep Kontrol",
-  "release_id": "talep-c6368da445180a50",
-  "package": "Paketler/talep-c6368da445180a50/TalepKontrol.zip",
-  "sha256": "570461f22f8f2dae3982ef38d20994676af864544dec4b7af0ce1cb3504ae14e",
-  "size_bytes": 55451543,
-  "published_utc": "2026-12-08T09:47:03.979210+00:00",
-  "notes": "DTK-63 Halit A: keyed splash + opposing L/R içe-dışa pulses",
-  "published_by": "cursor-agent:splash-a-oppose",
+  "release_id": "talep-c9ec9d03e0612f85",
+  "package": "Paketler/talep-c9ec9d03e0612f85/TalepKontrol.zip",
+  "sha256": "b0d7bb6cf606e84ac10858d37fd5ba11d518adda4c3d9e75cb2e97a98d36a2f2",
+  "size_bytes": 55451534,
+  "published_utc": "2026-12-08T09:51:03.232620+00:00",
+  "notes": "DTK-63 Halit A: single-piece Y-axis yaw ±5.5° keyed splash",
+  "published_by": "cursor-agent:splash-a-yaw",
   "approval": "CI_AUTO_PUBLISH"
 }
