@@ -189,6 +189,15 @@ class BootHandoffTests(unittest.TestCase):
         self.assertTrue(cfg.get('_light_snapshot'))
         self.assertIsInstance(sources, dict)
         self.assertEqual(cfg.get('_candidate_sources'), {})
+        self.assertTrue(cfg.get('_candidate_scan_pending'))
+
+    def test_light_snapshot_preserves_prior_candidates(self):
+        import server as srv
+        prior = {'ZMM048': {'files': [1]}, 'MB51': {'files': [1]}}
+        cfg, sources, missing = srv._active_only_light_snapshot(previous_candidates=prior)
+        self.assertTrue(cfg.get('_light_snapshot'))
+        self.assertEqual(cfg.get('_candidate_sources'), prior)
+        self.assertFalse(cfg.get('_candidate_scan_pending'))
 
 
 if __name__ == '__main__':

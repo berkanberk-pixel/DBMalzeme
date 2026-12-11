@@ -1,5 +1,12 @@
 # Revizyon günlüğü
 
+## BOOT-CAND-001 — 2026-12-11 — Progressive boot «ağ adayı eksik» false positive
+
+- Halit / DTK-68: «Merkezi kayıt · … ağ adayı eksik: ZMM048, MB51, MB52, ZMM098, TANIMLAR, KESIFLER» — progressive/light boot `_candidate_sources={}` iken UI bu uyarıyı tüm kaynaklar için basıyordu; merkez ACTIVE/usable indeks varken ürün hatası.
+- Kod: `source_access_state` light/async + `candidateScanPending` iken «ağ adayı eksik» notu yok; light TTL refresh önceki managed aday haritasını korur (`_active_only_light_snapshot(previous_candidates=…)`).
+- Test: `SourceAccessStateTests` (light/async), `test_light_snapshot_preserves_prior_candidates`, `test_light_cache_refresh_keeps_prior_candidates` — OK.
+- PR branch: `cursor/merkezi-kayit-ag-adayi-c6a8` (merge yok). Gerçek UNC `external_root` yanlışsa managed scan sonrası kısmi eksik notu ayrı kalır.
+
 ## SPLASH-YAW-002 — 2026-12-08 — Softer Y-yaw ±3.5° / 4.0s
 
 - Halit: yaw yönü OK; motion **daha yumuşak / smooth / hafif** — amp ~±3–4°, gentler period; early presence korunur.

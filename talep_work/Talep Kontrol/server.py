@@ -211,12 +211,16 @@ def _path_is_unc(path) -> bool:
     s = str(path or '')
     return s.startswith('\\\\') or s.startswith('//')
 
-def _active_only_light_snapshot():
+def _active_only_light_snapshot(previous_candidates=None):
     """Boot/light path: ACTIVE disk state only — no UNC candidate scan.
 
     Slow corporate shares must not block first paint; full managed snapshot
     runs in the background and fills _SNAPSHOT_CACHE.
     Never Path.exists()/stat() on UNC paths (hangs → client BOOT_TIMEOUT).
+
+    previous_candidates: last known managed scan result. Light refresh must not
+    wipe that map — empty candidates falsely surface as «ağ adayı eksik» for
+    every SOURCE_NAMES entry while ACTIVE/central copies remain usable.
     """
     cfg = load_config()
     state = _json_load(SOURCE_ACTIVE_STATE_PATH, {})
@@ -230,7 +234,9 @@ def _active_only_light_snapshot():
         if not info:
             missing.append(source)
     cfg['_pending_source_updates'] = []
-    cfg['_candidate_sources'] = {}
+    prior = previous_candidates if isinstance(previous_candidates, dict) else {}
+    cfg['_candidate_sources'] = dict(prior)
+    cfg['_candidate_scan_pending'] = not bool(prior)
     cfg.setdefault('_scan_diagnostics', []).append({
         'level': 'warn',
         'text': 'Açılış hafif mod: ağ aday taraması arka planda. Yerel ACTIVE kopya kullanılıyor.',
@@ -312,14 +318,6 @@ def _schedule_managed_snapshot_refresh(with_accepts=False, with_rebuild=False):
 
 def _async_force_snapshot_response():
     """Immediate ACTIVE/light answer while UNC+accept+rebuild run in background."""
-    cfg, sources, missing = _active_only_light_snapshot()
-    cfg = dict(cfg)
-    cfg['_async_refresh'] = True
-    cfg['_light_snapshot'] = True
-    cfg.setdefault('_scan_diagnostics', []).append({
-        'level': 'warn',
-        'text': 'Ağ taraması / sessiz accept arka planda. HTTP yanıtı ACTIVE light meta ile döndü (askıda kalmaz).',
-    })
     with _SNAPSHOT_LOCK:
         # Prefer keeping a fresher non-light cache if present.
         cached = _SNAPSHOT_CACHE.get('value')
@@ -335,6 +333,20 @@ def _async_force_snapshot_response():
                 })
                 _schedule_managed_snapshot_refresh(with_accepts=True, with_rebuild=True)
                 return cfg_c, sources_c, missing_c
+        prior_candidates = None
+        if cached is not None:
+            cfg_prev = cached[0] if isinstance(cached, tuple) and cached else {}
+            if isinstance(cfg_prev, dict):
+                prior_candidates = cfg_prev.get('_candidate_sources') or None
+    cfg, sources, missing = _active_only_light_snapshot(previous_candidates=prior_candidates)
+    cfg = dict(cfg)
+    cfg['_async_refresh'] = True
+    cfg['_light_snapshot'] = True
+    cfg.setdefault('_scan_diagnostics', []).append({
+        'level': 'warn',
+        'text': 'Ağ taraması / sessiz accept arka planda. HTTP yanıtı ACTIVE light meta ile döndü (askıda kalmaz).',
+    })
+    with _SNAPSHOT_LOCK:
         _SNAPSHOT_CACHE['value'] = (cfg, sources, missing)
         _SNAPSHOT_CACHE['created'] = time.time()
     _schedule_managed_snapshot_refresh(with_accepts=True, with_rebuild=True)
@@ -358,7 +370,14 @@ def source_snapshot_cached(force=False, light=False):
             return cached
         if light:
             # force+light: ACTIVE meta now, UNC in background (UI never blocked).
-            value = _active_only_light_snapshot()
+            # Keep prior managed candidates across light TTL refresh so UI does
+            # not invent «ağ adayı eksik» after a successful background scan.
+            prior_candidates = None
+            if cached is not None:
+                cfg_prev = cached[0] if isinstance(cached, tuple) and cached else {}
+                if isinstance(cfg_prev, dict):
+                    prior_candidates = cfg_prev.get('_candidate_sources') or None
+            value = _active_only_light_snapshot(previous_candidates=prior_candidates)
             _SNAPSHOT_CACHE['value'] = value
             _SNAPSHOT_CACHE['created'] = time.time()
             _schedule_managed_snapshot_refresh(with_accepts=bool(force), with_rebuild=bool(force))
@@ -2736,10 +2755,18 @@ def source_access_state(cfg, sources, engine):
     Light/ACTIVE CSV meta eksikliği usable indeksi salt-okunur yapmaz (merkez seed).
     İlk indeks (building, henüz usable değil) ama ACTIVE satırlar varken sahte
     salt-okunur uygulanmaz — CSV/kitap ile devam; indeks arka planda biter.
+
+    Progressive/light boot intentionally leaves `_candidate_sources` empty until
+    the background UNC scan finishes — that must not surface as «ağ adayı eksik».
     """
+    cfg=cfg or {}
     candidates=cfg.get('_candidate_sources') or {}
+    light_snapshot=bool(cfg.get('_light_snapshot') or cfg.get('_async_refresh'))
+    candidate_scan_pending=bool(cfg.get('_candidate_scan_pending')) or (
+        light_snapshot and not candidates)
     active_missing=[name for name in SOURCE_NAMES if not (sources or {}).get(name)]
-    candidate_missing=[name for name in SOURCE_NAMES if not candidates.get(name)]
+    candidate_missing=[] if candidate_scan_pending else [
+        name for name in SOURCE_NAMES if not candidates.get(name)]
     per_source={}
     for name in SOURCE_NAMES:
         active=bool((sources or {}).get(name))
@@ -2787,11 +2814,13 @@ def source_access_state(cfg, sources, engine):
             notes.append('Yerel indeks önceki kaynaklarla çalışıyor; yeni kaynak varsa onay bekleniyor olabilir.')
         if active_missing:
             notes.append('ACTIVE CSV meta eksik (senkron sürüyor): '+', '.join(active_missing))
-    if current and candidate_missing:
+    # Only after a completed candidate scan; light/async boot is not «missing».
+    if current and candidate_missing and not candidate_scan_pending:
         notes.append('Merkezi kayıt kullanılıyor; ağ adayı eksik: '+', '.join(candidate_missing))
     network_note=' '.join(notes)
     access={'current':current,'readOnly':not current,'missing':active_missing,
-        'candidateMissing':candidate_missing,'perSource':per_source,'networkNote':network_note,
+        'candidateMissing':candidate_missing,'candidateScanPending':candidate_scan_pending,
+        'perSource':per_source,'networkNote':network_note,
         'localDataAvailable':usable or bool((sources or {}) and not active_missing),
         'snapshotId':str(engine.get('buildId') or '')+'|'+str(engine.get('indexSourceDigest') or ''),
         'checkedAt':datetime.now().astimezone().isoformat(),'reason':reason}

@@ -106,6 +106,27 @@ class LightSnapshotNoUncTests(unittest.TestCase):
         self.assertTrue(access['current'], access)
         self.assertIn('ACTIVE CSV meta eksik', access.get('networkNote') or '')
 
+    def test_light_cache_refresh_keeps_prior_candidates(self):
+        """Stale light refresh must not wipe a completed managed candidate map."""
+        prior_cfg = {
+            '_light_snapshot': False,
+            '_candidate_sources': {name: {'files': [1]} for name in self.srv.SOURCE_NAMES},
+        }
+        self.srv.invalidate_source_snapshot()
+        with self.srv._SNAPSHOT_LOCK:
+            self.srv._SNAPSHOT_CACHE['value'] = (prior_cfg, {'TANIMLAR': {'name': 'x'}}, [])
+            self.srv._SNAPSHOT_CACHE['created'] = 0.0  # force stale
+        with mock.patch.object(self.srv, '_schedule_managed_snapshot_refresh', return_value=True):
+            cfg, sources, missing = self.srv.source_snapshot_cached(force=False, light=True)
+        self.assertTrue(cfg.get('_light_snapshot'))
+        self.assertEqual(set(cfg.get('_candidate_sources') or {}), set(self.srv.SOURCE_NAMES))
+        self.assertFalse(cfg.get('_candidate_scan_pending'))
+        access = self.srv.source_access_state(
+            cfg, {name: {'files': [{'path': 'x'}]} for name in self.srv.SOURCE_NAMES},
+            {'usable': True, 'ready': True, 'building': False, 'status': 'READY', 'buildId': 'b1'},
+        )
+        self.assertNotIn('ağ adayı eksik', access.get('networkNote') or '')
+
 
 if __name__ == '__main__':
     unittest.main()
