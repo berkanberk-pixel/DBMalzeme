@@ -57,12 +57,12 @@ BUSINESS_KEYS = {
     'TANIMLAR': ('plant', 'storage', 'project_id', 'material'),
 }
 
-# Anahtarlı satır delta'sı (F-003): ZMM098/MB52/MB51 keyed DELETE+INSERT.
-# ZMM048 indeks şemasında kalem kolonu yok → tablo reload (diff yine kalemli).
+# Anahtarlı satır delta'sı (F-003): ZMM098/MB52/MB51/ZMM048 keyed DELETE+INSERT.
+# ZMM048: res_item (kalem) indeks kolonunda; açık rezervasyon snapshot → removedKeys silinir.
 # KESIF/TANIMLAR → kaynak tablosu reload.
 # MB51: removedKeys silinmez (tarih filtresi daralması → geçmiş koruma);
 #       yalnız changed silinip yeniden yazılır; added eklenir.
-DELTA_SOURCES = frozenset({'MB51', 'MB52', 'ZMM098'})
+DELTA_SOURCES = frozenset({'MB51', 'MB52', 'ZMM098', 'ZMM048'})
 # Delta anahtar listesi çok büyürse tam tablo reload'a düş.
 DELTA_KEY_CAP = 50_000
 
