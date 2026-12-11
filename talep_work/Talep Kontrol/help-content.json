@@ -294,10 +294,10 @@
       ],
       "view": "opsBakim",
       "steps": [
-        "Operasyon İzleme menüsünden ilgili iş türünü seçin.",
+        "Ket / Bakım / Tesis / Led menüsünden ilgili iş türünü ve rapor sayfasını seçin.",
         "Üretim yeri, depo ve varsa proje filtresini ayarlayın.",
         "Malzeme dağılımı ile keşif ve teminat sonuçlarını kontrol edin.",
-        "İlgili rapor sekmelerinden detay ve harcamaları inceleyin."
+        "Sol menüdeki Parasal İcmal, Malzeme İcmal, Verilen, Tüketim veya Keşif sayfasından detayı inceleyin."
       ],
       "note": "İş türlerine göre bazı alanların kapsamı farklı olabilir."
     },
