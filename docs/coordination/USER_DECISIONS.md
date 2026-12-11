@@ -1,5 +1,14 @@
 # Kullanıcının teyit ettiği hedefler
 
+## MB51 INDEX stall düzeltmesi — 2026-12-11 (Halit: «Uygula»)
+
+Diag: Project `docs/diag-mb51-index-stall.md`. Uygulama yetkili; **merge yok** (açık PR).
+
+1. Cold/full-reload’da `_retain_mb51_history` atlanır; incremental’da progress + indeks.
+2. `_estimate_row_total` heartbeat + süre bütçesi.
+3. MONITOR soft: `usable` veya `building` (+ sourceAccess OK).
+4. Ops sekmeleri bu PR’da değil (ayrı dal).
+
 ## Sıfırdan yükleme 0-DB → Excel — 2026-12-11 (Halit: «uygula»)
 
 Plan: Project `docs/sifirdan-yukle-0db-excel-plan.md`.

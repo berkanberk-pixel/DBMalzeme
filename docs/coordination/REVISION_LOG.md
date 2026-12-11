@@ -1,5 +1,13 @@
 # Revizyon günlüğü
 
+## MB51-STALL-001 — 2026-12-11 — Cold MB51 post-insert stall (DTK-76)
+
+- Halit onay: diag `docs/diag-mb51-index-stall.md` → **Uygula**. Merge yok.
+- Kök: insert bitmiş (`MB51 indeks · N`); progress’siz `_retain_mb51_history` (full-reload/schema) veya UNC `_estimate_row_total`.
+- Kod: cold/full-reload’da retain **atla**; incremental retain öncesi progress + `ix_mb51_retain_key`; estimate heartbeat + 8s bütçe/heuristik; MONITOR soft = `usable||building`.
+- Dosyalar: `indexed_engine.py`, `app.js`. Test: `test_mb51_history_retain`, `test_tani_live_loading`, `test_monitor_kesif_ops`.
+- Ops sekmeleri ayrı PR (başka worker). F-010 / ortak yazılabilir SQLite dokunulmadı.
+
 ## SIFIRDAN-0DB-001 — 2026-12-11 — Sıfırdan 0-DB seed / Excel fark kilidi (DTK-74)
 
 - Halit: «Sıfırdan yüklemede ilk verileri 0-Database’den alsın; farklılıklar varsa Excel’den.» Plan `docs/sifirdan-yukle-0db-excel-plan.md` → **Uygula**; async forceScan+accept kalsın.
