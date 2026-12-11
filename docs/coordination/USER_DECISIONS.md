@@ -1,5 +1,14 @@
 # Kullanıcının teyit ettiği hedefler
 
+## Ops sağ sekmeleri kaldırma — 2026-12-11 (Halit: «Uygula»)
+
+Plan: Project `docs/ops-sekme-kaldir-plan.md` (S1, chrome kalsın).
+
+1. Ket / Bakım / Tesis / Led sağdaki yatay rapor sekmeleri **kalkar**; sol menü tek seçici.
+2. Filtre / KPI / overview chrome **kalır** (öneri A).
+3. `openOpsReportTab` yolu korunur; Fark Listesi menüde yok; Tesis ekstra paneller dokunulmaz.
+4. Kod PR ayrı; merge kullanıcı/koordinatör onayıyla.
+
 ## Sıfırdan yükleme 0-DB → Excel — 2026-12-11 (Halit: «uygula»)
 
 Plan: Project `docs/sifirdan-yukle-0db-excel-plan.md`.

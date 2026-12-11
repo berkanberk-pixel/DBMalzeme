@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## OPS-SEKME-001 — 2026-12-11 — Ops yatay rapor sekmeleri kaldırma (DTK-77)
+
+- Halit: plan `docs/ops-sekme-kaldir-plan.md` → **Uygula** (S1, chrome kalsın; Ket/Bakım/Tesis/Led).
+- Sağ `.work-report26-tabs` dört view’da `hidden`; `data-report-tab` düğmeleri DOM’da (sol menü `openOpsReportTab` click).
+- CSS: gizli şerit + notch `margin-top` düzeltmesi (`:has(.work-report26-tabs[hidden])`).
+- Metin: «Sol menüden rapor…»; yardım adımları güncellendi. F-010 / Tesis ekstra paneller / `tesisHistory` / `finalRecord` dokunulmadı.
+- Test: `test_menu_ia_restructure.MenuIaRestructureTests.test_ops_report_tabs_hidden_sidebar_owns_page`.
+- PR branch: `cursor/ops-sekme-kaldir-4cc8` (merge yok).
+
 ## SIFIRDAN-0DB-001 — 2026-12-11 — Sıfırdan 0-DB seed / Excel fark kilidi (DTK-74)
 
 - Halit: «Sıfırdan yüklemede ilk verileri 0-Database’den alsın; farklılıklar varsa Excel’den.» Plan `docs/sifirdan-yukle-0db-excel-plan.md` → **Uygula**; async forceScan+accept kalsın.

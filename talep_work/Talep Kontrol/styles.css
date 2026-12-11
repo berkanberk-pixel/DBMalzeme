@@ -1756,6 +1756,24 @@ body.ui-reference-20260928 .nav-item:not(.active):hover{background:transparent;c
 @media(max-width:1400px){.work-ops-overview{grid-template-columns:1fr}.work-report26 .work-report26-tabs{overflow-x:auto;overflow-y:hidden}.work-report26 .work-report26-tabs > button.btn{flex:0 0 144px}}
 @media(max-width:780px){.work-ops-overview .work-ops-contractor-card{grid-template-columns:1fr 1fr}.work-report26{margin-top:16px}.work-report26 .work-report26-tabs{margin:0 0 13px;height:auto;min-height:53px}.work-report26 .work-report26-tabs > button.btn{flex:0 0 150px;font-size:10.5px}}
 
+/* S1 (Halit 2026-12-11): yatay rapor sekmeleri sol menüye taşındı — şerit gizli, notch boşluğu kalkar.
+   data-report-tab düğmeleri DOM’da kalır (openOpsReportTab programatik click). */
+.work-report26 .work-report26-tabs[hidden]{
+  display:none!important;
+  height:0!important;
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  overflow:hidden!important;
+}
+.work-report26:has(.work-report26-tabs[hidden]){
+  margin-top:16px;
+  border-radius:13px;
+}
+@media(max-width:780px){
+  .work-report26:has(.work-report26-tabs[hidden]){margin-top:16px}
+}
+
 /* FIX28G – Uygulama içi kurumsal Excel Formları ayrı alanı */
 .template-library-view{max-width:1200px;margin:0 auto}
 .template-library-title{margin:5px 0 16px}

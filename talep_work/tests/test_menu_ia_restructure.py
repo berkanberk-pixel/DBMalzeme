@@ -76,6 +76,30 @@ class MenuIaRestructureTests(unittest.TestCase):
         self.assertIn('Rezervasyon kontrol', html)
         self.assertIn('data-view="finalRecord"', html)
 
+    def test_ops_report_tabs_hidden_sidebar_owns_page(self):
+        """S1: horizontal report tabs hidden; buttons remain for openOpsReportTab."""
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        css = (ROOT / 'styles.css').read_text(encoding='utf-8')
+        hidden = html.count(
+            'class="history26-tabs work-report26-tabs" '
+            'aria-label="Rapor sayfaları (sol menüden seçilir)" hidden>'
+        )
+        self.assertEqual(hidden, 4)
+        for code in ('B', 'K', 'L', 'T'):
+            self.assertIn(f'data-report-code="{code}"', html)
+        self.assertIn('data-report-tab="money"', html)
+        self.assertIn('data-report-tab="material"', html)
+        self.assertIn('data-report-tab="given"', html)
+        self.assertIn('data-report-tab="consumption"', html)
+        self.assertIn('data-report-tab="discovery"', html)
+        self.assertNotIn('Rapor sekmesini seçiniz.', html)
+        self.assertIn('Sol menüden rapor sayfasını seçiniz.', html)
+        self.assertIn('.work-report26 .work-report26-tabs[hidden]', css)
+        self.assertIn('.work-report26:has(.work-report26-tabs[hidden])', css)
+        menu = (ROOT / 'operations-experience.js').read_text(encoding='utf-8')
+        self.assertIn('function openOpsReportTab(view,tab)', menu)
+        self.assertIn('[data-report-tab="${tab}"]', menu)
+
     def test_save_user_responsibilities_nav_flags(self):
         with tempfile.TemporaryDirectory() as td:
             srv = _load_server(Path(td))
