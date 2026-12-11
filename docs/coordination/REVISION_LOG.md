@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## KAYNAK-SAGLIGI-CHROME-001 — 2026-12-11 — Global kaynak sağlığı strip kalksın (DTK-79)
+
+- Halit: «Kaynak sağlığı · teşhis · güncellik tüm sayfalarda geliyor gelmesin» → plan `docs/kaynak-sagligi-chrome-plan.md` **Uygula**; Halit **merge** (#58, #56+#57 main sonrası rebase).
+- Global `<details id="dataHealthDetails">` chrome kaldırıldı; kaynak sağlığı / güncellik yalnız Veri Merkezi `health` / `freshness` sekmelerinde.
+- `#sourceAccessBanner` daraltıldı: yalnız kritik salt-okunur erişim (24s güncellik satırları global değil).
+- Keep/accept/inspect modal + DC `dcHealthBody` / `dcFreshnessBody` korundu. Ops sekmeleri / MB51 stall (#56/#57) dokunulmadı.
+- Test: `test_halit_ux_ops.HalitUxOpsTests.test_source_health_global_strip_removed`.
+- PR: [#58](https://github.com/berkanberk-pixel/DBMalzeme/pull/58).
+
 ## MB51-STALL-001 — 2026-12-11 — Cold MB51 post-insert stall (DTK-76)
 
 - Halit onay: diag `docs/diag-mb51-index-stall.md` → **Uygula**; Halit **merge** (#57, #56 sonrası rebase).

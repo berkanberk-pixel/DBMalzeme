@@ -18,10 +18,22 @@ class HalitUxOpsTests(unittest.TestCase):
         self.assertIn('allowHydrate:true', js)
         self.assertIn('function hydrateAndOpenFinalRecord', js)
 
-    def test_source_health_panel_only_on_data_center(self):
+    def test_source_health_global_strip_removed(self):
+        """İlk-15 / Halit: «Kaynak sağlığı · teşhis · güncellik» global chrome kalksın; sağlık DC sekmelerinde."""
+        html = (ROOT / 'index.html').read_text(encoding='utf-8')
+        self.assertNotIn('id="dataHealthDetails"', html)
+        self.assertNotIn('Kaynak sağlığı · teşhis · güncellik', html)
+        self.assertIn('id="dcHealthBody"', html)
+        self.assertIn('id="dcFreshnessBody"', html)
+        self.assertIn('id="sourceAccessBanner"', html)
         js = (ROOT / 'app.js').read_text(encoding='utf-8')
-        self.assertIn('function syncSourceHealthPanelVisibility', js)
-        self.assertIn('details.hidden=!isDataCenterActive()', js)
+        self.assertNotIn('function syncSourceHealthPanelVisibility', js)
+        self.assertNotIn('dataHealthDetails', js)
+        self.assertIn("banner.innerHTML=diagBlock", js)
+        self.assertIn('Salt okunur görünüm', js)
+        css = (ROOT / 'styles.css').read_text(encoding='utf-8')
+        self.assertNotIn('.source-health-details{', css)
+        self.assertNotIn('.source-health-inline{', css)
 
     def test_diag_console_ctrl_q_replaces_bottom_ops_terminal(self):
         html = (ROOT / 'index.html').read_text(encoding='utf-8')
