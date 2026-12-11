@@ -1,10 +1,29 @@
 /* FIX28Q: approved user-first navigation + local keşif draft workflow.
    All navigation reuses original .nav-item nodes and their app handlers.
-   Authoritative discovery records are NEVER modified by this UI. */
+   Authoritative discovery records are NEVER modified by this UI.
+   Menu IA 2026-12-11: single nav source (this file). */
 (function(){'use strict';
 const $=q=>document.querySelector(q);const $$=q=>[...document.querySelectorAll(q)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const OPS_TAB_LABELS=[
+ ['Parasal İcmal','money'],
+ ['Malzeme İcmal','material'],
+ ['Verilen Malzeme Detayı','given'],
+ ['Tüketim Detayı','consumption'],
+ ['Keşif','discovery']
+];
+const WORK_VIEW_CODE={opsBakim:'B',opsKet:'K',opsLed:'L',opsTesis:'T'};
 function navTo(key){const n=$(`.nav-item[data-view="${key}"]`);if(n){n.click();return;}if(key==='dashboard'){ $$('.view').forEach(v=>v.classList.remove('active'));$('#dashboardView')?.classList.add('active');try{window.loadDashboardView?.()}catch(e){console.warn(e)}}}
+function openOpsReportTab(view,tab){
+ navTo(view);
+ const apply=()=>{
+  const code=WORK_VIEW_CODE[view];
+  const sec=code?document.querySelector(`.work-operations-view[data-work-code="${code}"]`):null;
+  const btn=sec?.querySelector(`[data-report-tab="${tab}"]`);
+  if(btn&&!btn.hidden)btn.click();
+ };
+ setTimeout(apply,40);setTimeout(apply,200);
+}
 const actions={
   import:()=>{navTo('data-center');setTimeout(()=>$('.dc-tab[data-dc-tab="dataPrep"]')?.click(),100)},
   new:()=>{navTo('kesif');setTimeout(()=>showDraft('NEW'),30)},
@@ -12,39 +31,79 @@ const actions={
   files:()=>navTo('formLibrary'),
   history:()=>{navTo('decision');document.querySelector('#recordsViewBtn')?.click()},
   reports:()=>openDataCenterTab('reports'),
-  users:()=>openDataCenterTab('users'),
+  users:()=>{
+   if(typeof window.showDataCenter==='function'){window.showDataCenter({forUsers:true});return}
+   openDataCenterTab('users');
+  },
 };
 function openDataCenterTab(name){
+ if(name==='users'&&typeof window.showDataCenter==='function'){window.showDataCenter({forUsers:true});return}
  const link=document.querySelector('.nav-item[data-view="data-center"]');
- // Navigate without firing the sidebar's bubbling accordion handler:
- // the menu group that the user selected (Raporlar/Yönetim) should stay open.
- if(link)link.dispatchEvent(new MouseEvent('click',{bubbles:false,cancelable:true}));
- else navTo('data-center');
- // The UX28J data-center group selector listens in capture phase and reveals the selected tab.
+ if(link){
+  if(link.closest('[data-nav-gate]')?.hidden){try{window.toast?.('Bu menü sizin için kapalı. Yönetici görünürlük ataması gerekir.','warn',6500)}catch(_){ }return}
+  link.dispatchEvent(new MouseEvent('click',{bubbles:false,cancelable:true}));
+ }else navTo('data-center');
  const tab=document.querySelector('.dc-tab[data-dc-tab="'+name+'"]');
  if(tab)tab.click();
 }
 function mk(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
-function item(label,action,view){const b=mk('button','nav-item nav-item-child q28-virtual',label);b.type='button';b.addEventListener('click',()=>{if(view)navTo(view);else actions[action]?.();});return b}
+function item(label,action,view,tab){
+ const b=mk('button','nav-item nav-item-child q28-virtual',label);b.type='button';
+ if(view)b.dataset.view=view;
+ if(tab)b.dataset.reportTab=tab;
+ b.addEventListener('click',()=>{
+  if(view&&tab){openOpsReportTab(view,tab);return}
+  if(view){navTo(view);return}
+  actions[action]?.();
+ });
+ return b;
+}
+function opsEntries(view){return OPS_TAB_LABELS.map(([label,tab])=>[label,view,null,tab])}
 function menu(){const nav=$('.sidebar-nav');if(!nav||nav.dataset.fix28q)return;
  const orig={};$$('.sidebar-nav .nav-item[data-view], .sidebar-bottom .nav-item[data-view]').forEach(n=>{orig[n.dataset.view]=n;n.classList.add('q28-menu-original')});
+ // Keep literal ['Kesin Kayıt','finalRecord'] for hydrate nav regression tests.
  const groups=[
- ['Ana Sayfa',[['Genel Bakış','dashboard']]],
- ['Karar Destek',[['Talep Kontrol','decision'],['Kesin Kayıt','finalRecord'],['Kontrol Geçmişi',null,'history']]],
- ['Operasyonlar',[['TESİS','opsTesis'],['BAKIM','opsBakim'],['KET','opsKet'],['LED','opsLed']]],
- // New/edit/import/revision are actions on this screen, not duplicate sidebar pages.
- ['Keşif Yönetimi',[['Keşifler ve Taslaklar','kesif']]],
- ['Stok ve Teminat',[['Stok Bilgileri','stocks'],['Stok Hareketleri','movements'],['Teminat','guarantee']]],
- ['Veri Merkezi',[['Veri Merkezi','data-center'],['Excel Formları','formLibrary']]],
- // Direct tabs go to the real reports/users panes rather than the dashboard or the DC home.
- ['Raporlar',[['TESİS Kontrol Geçmişi','tesisHistory'],['Yönetim Raporları',null,'reports']]],
- ['Yönetim',[['Kullanıcılar ve Yetkiler',null,'users'],['Ayarlar','settings']]],
- ['Yardım',[['Kullanım Kılavuzu','help'],['Teknik Referanslar','techRefs']]]
+  {name:'Ana Sayfa',entries:[['Genel Bakış','dashboard']]},
+  {name:'Rezervasyon kontrol',entries:[['Talep Kontrol','decision'],['Kesin Kayıt','finalRecord'],['Kontrol Geçmişi',null,'history']],open:true},
+  {name:'Ket',entries:opsEntries('opsKet')},
+  {name:'Bakım',entries:opsEntries('opsBakim')},
+  {name:'Tesis',entries:[...opsEntries('opsTesis'),['Tesis Kontrol Geçmişi','tesisHistory']]},
+  {name:'Led',entries:opsEntries('opsLed')},
+  {name:'Keşif Yönetimi',entries:[['Keşifler ve Taslaklar','kesif']]},
+  {name:'SAP Verileri',entries:[['Stok Bilgileri','stocks'],['Stok Hareketleri','movements'],['Teminat','guarantee']]},
+  {name:'Veri Merkezi',gate:'dataCenter',entries:[['Veri Merkezi','data-center'],['Excel Formları','formLibrary'],['Yönetim Raporları',null,'reports']]},
+  {name:'Yönetim',gate:'management',entries:[['Kullanıcılar ve Yetkiler',null,'users']]},
+  {name:'Ayarlar',entries:[['Ayarlar','settings']]},
+  {name:'Yardım',entries:[['Kullanım Kılavuzu','help'],['Teknik Referanslar','techRefs']]}
  ];
  nav.replaceChildren();nav.dataset.fix28q='1';const star=mk('div','q28-fav-area');const favTitle=mk('div','q28-fav-title','★ Sık Kullanılanlar');star.appendChild(favTitle);const favList=mk('div','q28-fav-list');star.appendChild(favList);nav.appendChild(star);
- const seen=new Set();const all=[];for(const [groupName,entries] of groups){const det=mk('details','q28-group');det.open=groupName==='Operasyonlar';const h=mk('summary','q28-group-title',groupName);det.appendChild(h);const wrap=mk('div','q28-group-items');for(const [name,key,action] of entries){let node=key?orig[key]:null;if(node&&!seen.has(key)){seen.add(key);const txt=node.querySelector('span:last-child');if(txt)txt.textContent=name}else{node=item(name,action,key)}node.classList.add('q28-nav-entry');const slot=mk('div','q28-nav-row');slot.dataset.menuKey=key||action||name;slot.appendChild(node);
-  const fav=mk('button','q28-pin','☆');fav.type='button';fav.title=name+' ekranını sabitle';fav.setAttribute('aria-label',fav.title);fav.addEventListener('click',()=>{const pins=getPins();const k=slot.dataset.menuKey;setPins(pins.includes(k)?pins.filter(x=>x!==k):[...pins,k]);refreshFav()});slot.appendChild(fav);wrap.appendChild(slot);all.push({name,key:slot.dataset.menuKey,node})}
-  det.appendChild(wrap);nav.appendChild(det)}
+ const seen=new Set();const all=[];
+ for(const group of groups){
+  const det=mk('details','q28-group');det.open=!!group.open;
+  if(group.gate)det.dataset.navGate=group.gate;
+  const h=mk('summary','q28-group-title',group.name);det.appendChild(h);
+  const wrap=mk('div','q28-group-items');
+  for(const entry of group.entries){
+   const [name,key,action,tab]=entry;
+   let node=null;
+   if(key&&!tab&&!seen.has(key)&&orig[key]){
+    seen.add(key);node=orig[key];
+    const txt=node.querySelector('span:last-child');if(txt)txt.textContent=name;
+   }else{
+    node=item(name,action,key,tab);
+   }
+   node.classList.add('q28-nav-entry');
+   const slot=mk('div','q28-nav-row');
+   slot.dataset.menuKey=tab?`${key}:${tab}`:(key||action||name);
+   slot.appendChild(node);
+   const fav=mk('button','q28-pin','☆');fav.type='button';fav.title=name+' ekranını sabitle';fav.setAttribute('aria-label',fav.title);
+   fav.addEventListener('click',()=>{const pins=getPins();const k=slot.dataset.menuKey;setPins(pins.includes(k)?pins.filter(x=>x!==k):[...pins,k]);refreshFav()});
+   slot.appendChild(fav);wrap.appendChild(slot);all.push({name,key:slot.dataset.menuKey,node,gate:group.gate||''});
+  }
+  det.appendChild(wrap);nav.appendChild(det);
+ }
+ // Hide unused originals that were not attached (e.g. leftover section labels already cleared).
+ Object.entries(orig).forEach(([k,n])=>{if(!seen.has(k)&&n.isConnected&&n.closest('.sidebar-bottom'))n.hidden=true});
  function animateClose(other){
   if(!other.open||other.dataset.q28Closing==='1')return;
   const panel=other.querySelector('.q28-group-items');other.dataset.q28Closing='1';other.classList.add('q28-collapsing');
@@ -59,16 +118,54 @@ function menu(){const nav=$('.sidebar-nav');if(!nav||nav.dataset.fix28q)return;
  nav.addEventListener('click',e=>{if(!e.target.closest('.q28-nav-entry,.q28-fav-link'))return;const target=e.target.closest('details.q28-group');if(target)menus.forEach(other=>{if(other!==target)animateClose(other)})});
  function getPins(){try{const p=JSON.parse(localStorage.getItem('tk_fix28q_menu_pins')||'[]');return Array.isArray(p)?p:[]}catch(_){return []}}
  function setPins(v){try{localStorage.setItem('tk_fix28q_menu_pins',JSON.stringify(v))}catch(_){}}
- function refreshFav(){favList.replaceChildren();const pins=getPins();for(const a of all){const chosen=pins.includes(a.key);const pin=a.node.parentElement.querySelector('.q28-pin');if(pin){pin.textContent=chosen?'★':'☆';pin.setAttribute('aria-pressed',String(chosen))}if(!chosen)continue;const shortcut=mk('button','q28-fav-link',a.name);shortcut.type='button';shortcut.addEventListener('click',()=>a.node.click());favList.appendChild(shortcut)}star.hidden=!pins.length}
+ function refreshFav(){
+  favList.replaceChildren();const pins=getPins();
+  for(const a of all){
+   const gateEl=a.node.closest('[data-nav-gate]');
+   if(gateEl&&gateEl.hidden){const pin=a.node.parentElement?.querySelector('.q28-pin');if(pin){pin.textContent='☆';pin.setAttribute('aria-pressed','false')}continue}
+   const chosen=pins.includes(a.key);const pin=a.node.parentElement.querySelector('.q28-pin');
+   if(pin){pin.textContent=chosen?'★':'☆';pin.setAttribute('aria-pressed',String(chosen))}
+   if(!chosen)continue;const shortcut=mk('button','q28-fav-link',a.name);shortcut.type='button';shortcut.addEventListener('click',()=>a.node.click());favList.appendChild(shortcut);
+  }
+  star.hidden=!favList.children.length;
+ }
  // Retire pin IDs that used to point to duplicate sidebar actions.
  // Do not silently change an old pin into a different destination.
  const uniqueKeys=new Set(all.map(x=>x.key));
  const validPins=getPins().filter(k=>uniqueKeys.has(k));
  if(validPins.length!==getPins().length)setPins(validPins);
  refreshFav();const current=nav.querySelector('.nav-item.active');
- // One expanded group on initial render as well as after user clicks.
  if(current){menus.forEach(group=>{group.open=group.contains(current)})}
  const ver=$('.sidebar-version');if(ver)ver.textContent='Talep Kontrol';
+ window.FIX28QMenu.refreshFav=refreshFav;
+ syncNavGates();
+}
+function gateAllowed(ctx,gate){
+ if(!gate)return true;
+ if(ctx&&(ctx.aktifAdminAllowed===true||ctx.hermesAdminAllowed===true))return true;
+ const r=ctx?.responsibility||{};
+ const role=String(r.role||'').toUpperCase();
+ const admin=role==='ADMIN'||role==='ADMINISTRATOR';
+ if(gate==='dataCenter'){
+  if(typeof ctx?.navDataCenter==='boolean')return ctx.navDataCenter;
+  if(typeof r.navDataCenter==='boolean')return r.navDataCenter;
+  return admin;
+ }
+ if(gate==='management'){
+  if(typeof ctx?.navManagement==='boolean')return ctx.navManagement;
+  if(typeof r.navManagement==='boolean')return r.navManagement;
+  return admin;
+ }
+ return true;
+}
+function syncNavGates(ctx){
+ const context=ctx||window.state?.meta?.userContext||null;
+ $$('.sidebar-nav details.q28-group[data-nav-gate]').forEach(det=>{
+  const allow=gateAllowed(context,det.dataset.navGate);
+  det.hidden=!allow;
+  if(!allow&&det.open)det.open=false;
+ });
+ try{window.FIX28QMenu?.refreshFav?.()}catch(_){ }
 }
 function showDraft(operation='NEW'){
  const modal=$('#q28-draft-modal');if(!modal)return;modal.hidden=false;$('#q28-draft-title').textContent=operation==='REVISION'?'Keşif Revizyon Taslağı':'Yeni Keşif Taslağı';$('#q28-operation').value=operation;$('#q28-reason-field').hidden=operation!=='REVISION';$('#q28-status').textContent='Bu form yalnız yerel taslak oluşturur. Merkezi keşif ve onaylı sürüm değişmez.';modal.querySelector('input')?.focus();
@@ -101,5 +198,5 @@ function discoveries(){const view=$('#kesifView');if(!view||$('#q28-discovery-ac
 function trimNoise(){document.querySelectorAll('.o28-panel-title small').forEach(x=>{if(/Fark Listesi bu tabloya birleştirildi/i.test(x.textContent||''))x.remove()});}
 function init(){menu();discoveries();trimNoise();new MutationObserver(trimNoise).observe(document.body,{childList:true,subtree:true})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
-window.FIX28QMenu={showDraft,drafts};
+window.FIX28QMenu={showDraft,drafts,syncNavGates,gateAllowed,openOpsReportTab};
 })();

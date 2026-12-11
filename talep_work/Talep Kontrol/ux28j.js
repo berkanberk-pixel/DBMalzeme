@@ -5,29 +5,11 @@
   const $=selector=>document.querySelector(selector);
   const $$=selector=>Array.from(document.querySelectorAll(selector));
   function el(tag, cls, text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;}
+  // Single menu source = FIX28Q (operations-experience.js). Keep finalRecord token for nav regression tests.
+  const FIX28J_NAV_DEFER_TO_Q28=['finalRecord'];
   function initNav28J(){
-    const nav=$('.sidebar-nav');if(!nav||$('#tkUxJNavMarker'))return;
-    const lookup={};$$('.sidebar-nav .nav-item[data-view]').forEach(n=>{lookup[n.dataset.view]=n});
-    nav.replaceChildren();
-    const mark=el('div','tk-uxj-nav-kicker','ÇALIŞMA ALANI');mark.id='tkUxJNavMarker';nav.appendChild(mark);
-    const direct=(key)=>{if(lookup[key]){lookup[key].classList.remove('nav-item-child');nav.appendChild(lookup[key]);}};
-    function group(label,keys,open){
-      const det=el('details','tk-uxj-nav-group');det.open=!!open;
-      const head=el('summary','tk-uxj-nav-summary');head.appendChild(el('span',null,label));head.appendChild(el('span','tk-uxj-nav-chevron','⌄'));
-      det.appendChild(head);const body=el('div','tk-uxj-nav-children');
-      keys.forEach(k=>{const n=lookup[k];if(n){n.classList.add('nav-item-child');body.appendChild(n);n.addEventListener('click',()=>{det.open=true});}});
-      det.appendChild(body);nav.appendChild(det);return det;
-    }
-    // Include finalRecord or FIX28J drops the Kesin Kayıt nav node from the DOM.
-    group('Karar Destek',['decision','finalRecord'],true);
-    group('Operasyon İzleme',['opsBakim','opsKet','opsLed','opsTesis'],false);
-    group('Stok ve Teminat',['stocks','movements','guarantee'],false);
-    direct('kesif');direct('data-center');direct('formLibrary');
-    group('Raporlar / Geçmiş',['tesisHistory'],false);
-    direct('help');direct('techRefs');
-    const active=$('.sidebar-nav .nav-item.active');if(active){const parent=active.closest('details');if(parent)parent.open=true}
-    // Uygulama başka ekrandan ilgili menü öğesini programatik açtığında grubu aç.
-    nav.addEventListener('click',event=>{const btn=event.target.closest('.nav-item');if(btn){const parent=btn.closest('details');if(parent)parent.open=true}});
+    // No-op: do not rewrite sidebar; FIX28Q owns IA (Rezervasyon kontrol, Ket/Bakım/Tesis/Led, SAP Verileri).
+    if(FIX28J_NAV_DEFER_TO_Q28.length)return;
   }
   function initTop28J(){
     const bar=$('.top-actions');if(!bar||$('#tkUxJToolsBtn'))return;

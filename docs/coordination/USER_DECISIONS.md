@@ -1,5 +1,19 @@
 # Kullanıcının teyit ettiği hedefler
 
+## Menü IA — 2026-12-11 (Halit: «tammdır» + «devam et» + delta + «Uygula»)
+
+Plan: Project `docs/menu-restructure-plan.md`. Uygulama kodu bu kararla yetkilidir.
+
+1. «Karar Destek» → **«Rezervasyon kontrol»**
+2. «Operasyonlar» kalkar → üst düzey **Ket / Bakım / Tesis / Led**; alt menü = sayfa rapor sekmeleri (**Fark Listesi yok**)
+3. **Tesis Kontrol Geçmişi** → Tesis alt menüsü
+4. **«Raporlar» grubu kalkar**; **Yönetim Raporları** → Veri Merkezi grubu
+5. «Stok ve Teminat» → **«SAP Verileri»** (aynı çocuklar)
+6. **Veri Merkezi** ve **Yönetim** kullanıcı/rol kapılı; admin MVP checkbox ile atar
+7. **Ayarlar** altta, hemen **Yardım** üstü
+8. `finalRecord` (Kesin Kayıt) menüde kalır; tek menü kaynağı FIX28Q
+9. 2026-12-01 «ayrı Yönetim menüsü istenmez» tercihi **supersede**: gated «Yönetim» nav öğesi var; admin/paket/Hermes uygulama içi DC sekmelerinde kalır
+
 ## Son çalışma kararı — araştırma, ortak değerlendirme, sonra geliştirme
 
 28 Kasım 2026: Kullanıcı önce Cursor ve Codex'in belirlenen sınırlar içinde fikir alışverişi yapmasını,
