@@ -1194,14 +1194,21 @@ def save_user_responsibilities(payload, actor='ADMIN'):
     for k,v in users.items():
         login=str(k or '').strip()
         if not login or not isinstance(v,dict): continue
+        role=str(v.get('role') or 'NORMAL_USER').strip().upper()
+        admin_role=role in ('ADMIN','ADMINISTRATOR')
+        nav_dc=v.get('navDataCenter'); nav_mgmt=v.get('navManagement')
+        if nav_dc is None: nav_dc=admin_role
+        if nav_mgmt is None: nav_mgmt=admin_role
         clean[login.lower()]={
             'login':login,
             'displayName':str(v.get('displayName') or '').strip(),
-            'role':str(v.get('role') or 'NORMAL_USER').strip().upper(),
+            'role':role,
             'primaryProvinces':[str(x).strip() for x in (v.get('primaryProvinces') or []) if str(x).strip()],
             'backupProvinces':[str(x).strip() for x in (v.get('backupProvinces') or []) if str(x).strip()],
             'workTypes':[str(x).strip().upper() for x in (v.get('workTypes') or []) if str(x).strip()],
             'depots':[str(x).strip() for x in (v.get('depots') or []) if str(x).strip()],
+            'navDataCenter':bool(nav_dc),
+            'navManagement':bool(nav_mgmt),
             'active':bool(v.get('active',True))
         }
     out={'users':clean,'updatedAt':datetime.now().astimezone().isoformat(),'updatedBy':actor}
@@ -1213,11 +1220,19 @@ def user_context(audit=False):
     global _SESSION_AUDITED
     ident=_current_windows_identity(); users=load_user_responsibilities().get('users',{})
     resp=users.get(ident['login'].lower()) or users.get(ident['username'].lower()) or {
-        'login':ident['login'],'displayName':'','role':'NORMAL_USER','primaryProvinces':[],'backupProvinces':[],'workTypes':[],'depots':[],'active':True
+        'login':ident['login'],'displayName':'','role':'NORMAL_USER','primaryProvinces':[],'backupProvinces':[],'workTypes':[],'depots':[],'navDataCenter':False,'navManagement':False,'active':True
     }
     if central_security.is_designated_administrator():
-        resp={**resp,'role':'ADMINISTRATOR','active':True}
-    result={**ident,'responsibility':resp,'aktifAdminAllowed':aktif_admin_allowed(),'hermesAdminAllowed':aktif_admin_allowed()}
+        resp={**resp,'role':'ADMINISTRATOR','active':True,'navDataCenter':True,'navManagement':True}
+    role_u=str(resp.get('role') or '').upper()
+    admin_role=role_u in ('ADMIN','ADMINISTRATOR')
+    nav_dc=resp.get('navDataCenter'); nav_mgmt=resp.get('navManagement')
+    if nav_dc is None: nav_dc=admin_role
+    if nav_mgmt is None: nav_mgmt=admin_role
+    if aktif_admin_allowed():
+        nav_dc=True; nav_mgmt=True
+    resp={**resp,'navDataCenter':bool(nav_dc),'navManagement':bool(nav_mgmt)}
+    result={**ident,'responsibility':resp,'aktifAdminAllowed':aktif_admin_allowed(),'hermesAdminAllowed':aktif_admin_allowed(),'navDataCenter':bool(nav_dc),'navManagement':bool(nav_mgmt)}
     if audit and not _SESSION_AUDITED:
         try: DATA_ARCH_V2.audit('SESSION','SESSION_OPENED',ident['login'],'COMPUTER',ident['computerName'],result)
         except Exception: pass

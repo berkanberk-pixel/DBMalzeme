@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## MENU-IA-001 — 2026-12-11 — Menü yeniden yapılandırma (Halit Uygula)
+
+- Halit: plan `docs/menu-restructure-plan.md` + deltalar — **Uygula**.
+- Nav (FIX28Q tek kaynak): Rezervasyon kontrol; Ket/Bakım/Tesis/Led + rapor sekmeleri (Fark Listesi yok); Tesis + Kontrol Geçmişi; Raporlar grubu yok; Yönetim Raporları → Veri Merkezi; SAP Verileri; Ayarlar → Yardım üstü; `finalRecord` korunur.
+- FIX28J `initNav28J` no-op (finalRecord token test için kalır).
+- Rol: `navDataCenter` / `navManagement` responsibility alanları + DC kullanıcı formu checkbox MVP; designated admin her ikisini görür.
+- Test: `talep_work/tests/test_menu_ia_restructure.py` (+ `test_final_record_hydrate` menü literal).
+- PR branch: `cursor/menu-ia-restructure-88fd` (merge yok).
+
 ## F010-MB51-SCOPE-001 — 2026-12-11 — MB51-öncelikli kapsam (ZMM048 gap / DTK-67)
 
 - Halit onayı: Tesis hariç MB51 fiili kesin otorite; ZMM048 sürekli düşer — keşif düşümü ZMM048’e tam bazlanmamalı. Önceki «ZMM048 geri getir / iki bacak temizle» tavsiyesi iptal.
