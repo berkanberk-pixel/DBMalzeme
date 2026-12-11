@@ -18,7 +18,7 @@ def _seed_index(path: Path):
     c = sqlite3.connect(path)
     c.executescript('''
     CREATE TABLE zmm048(
-      id INTEGER PRIMARY KEY,reservation_no TEXT,material_code TEXT,material_desc TEXT,qty REAL,uom TEXT,
+      id INTEGER PRIMARY KEY,reservation_no TEXT,material_code TEXT,res_item TEXT,material_desc TEXT,qty REAL,uom TEXT,
       source_uy TEXT,source_dy TEXT,target_uy TEXT,target_dy TEXT
     );
     CREATE TABLE mb52(
@@ -32,8 +32,8 @@ def _seed_index(path: Path):
     );
     ''')
     c.execute(
-        'INSERT INTO zmm048(reservation_no,material_code,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy)'
-        " VALUES('900001','5100100001','Mal A',12,'ADT','6510','Y100','6510','Y206')"
+        'INSERT INTO zmm048(reservation_no,material_code,res_item,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy)'
+        " VALUES('900001','5100100001','10','Mal A',12,'ADT','6510','Y100','6510','Y206')"
     )
     c.execute(
         'INSERT INTO mb52(plant,dy,dy_desc,material_group,material_group_desc,material_code,material_desc,uom,qty,'
@@ -66,6 +66,7 @@ class BookGridApiTests(unittest.TestCase):
         self.assertEqual(z48['total'], 1)
         self.assertEqual(z48['rows'][0]['reservationNo'], '900001')
         self.assertEqual(z48['rows'][0]['materialCode'], '5100100001')
+        self.assertEqual(z48['rows'][0]['itemNo'], '10')
         self.assertTrue(z48['rows'][0]['fromIndex'])
 
         mb52 = ie.decision_dataset(self.db, 'MB52')

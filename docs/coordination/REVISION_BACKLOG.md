@@ -27,7 +27,7 @@ Kabul koşulu: Fiziksel ve semantik kaynak sürümleri tutarlı izlenmeli; eşde
 
 Kanıt: `retarget_active_signature`; `test_retarget_keeps_ready_after_no_row_change`.
 
-## F-003 — P2 — Kısmi (HIZ-004 + F003-MB51-001)
+## F-003 — P2 — Kısmi (HIZ-004 + F003-MB51-001 + HIZ-006)
 
 Dosyalar/akış: `indexed_engine.py: _clear_source_tables, build_engine`; `source_row_diff.py: DELTA_SOURCES`.
 
@@ -35,7 +35,7 @@ Gözlem (eski): İki ZMM098 satırından biri değişti; incremental=true fakat 
 
 Kabul koşulu: Anahtarlı ekle/güncelle/sil deltası gerçekten uygulanmalı; değişmeyen satırların yeniden işlenmediği ve etkilenen toplamların doğruluğu ölçülmeli.
 
-Kanıt: ZMM098/MB52/MB51 keyed delta (`rowDelta`); MB51 `removedKeys` geçmiş korumalı. KESIF/TANIMLAR/ZMM048 hâlâ kaynak tablosu reload. Merge bu kaydı kapatmaz — PR incelemesi gerekir.
+Kanıt: ZMM098/MB52/MB51/ZMM048 keyed delta (`rowDelta`); MB51 `removedKeys` geçmiş korumalı; ZMM048 `res_item` şema v8 + açık rezervasyon silme. KESIF/TANIMLAR hâlâ kaynak tablosu reload. Merge bu kaydı kapatmaz — PR incelemesi gerekir.
 
 ## F-004 — P1 — Yeniden üretildi
 

@@ -1,5 +1,15 @@
 # Revizyon günlüğü
 
+## HIZ-006 — 2026-12-11 — ZMM048 kalemli keyed row delta (F-003)
+
+- Kullanıcı isteği (DTK-69): hız paketi sonrası dilim; doğruluk/istikrar; progressive; F-010/MB51 kuralı sessiz değişmesin; #50/#51 dokunulmasın.
+- Önceki: ZMM048 diff kalemli (F-001) fakat indeks şemasında kalem yok → accept tam `DELETE FROM zmm048` + full reload.
+- Yeni: `INDEX_SCHEMA_VERSION=8` + `zmm048.res_item`; `DELTA_SOURCES` + ZMM048; keyed DELETE+INSERT (`rowDelta`); açık rezervasyon `removedKeys` silinir (MB51 geçmiş koruması yok); schema mismatch → full rebuild; occurrence `#n` → reload fallback; grid/decision `itemNo`.
+- Dosyalar: `source_row_diff.py`, `indexed_engine.py`, `test_source_row_diff.py`, `test_incremental_row_delta.py`, `test_book_grid_api.py`, backlog/log, `docs/hiz-paketi.md`.
+- Test: `python3 -m unittest discover -s talep_work/tests` → 224 OK (sentetik). F-010 suite dokunulmadı.
+- Kilitler: ortak yazılabilir SQLite yok; sunucu yok; KESIF/TANIMLAR hâlâ tablo reload; merkez snapshot şema 8 için yeniden publish gerekir.
+- PR branch: `cursor/zmm048-keyed-delta-a823` (merge yok).
+
 ## BOOT-CAND-001 — 2026-12-11 — Progressive boot «ağ adayı eksik» false positive
 
 - Halit / DTK-68: «Merkezi kayıt · … ağ adayı eksik: ZMM048, MB51, MB52, ZMM098, TANIMLAR, KESIFLER» — progressive/light boot `_candidate_sources={}` iken UI bu uyarıyı tüm kaynaklar için basıyordu; merkez ACTIVE/usable indeks varken ürün hatası.

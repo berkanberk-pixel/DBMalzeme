@@ -12,7 +12,7 @@ import mb51_reconciliation as mb51_reconciliation
 from parquet_minimal import csv_to_parquet, verify_parquet_container, quick_hash, detect_encoding
 
 ENGINE_VERSION='3.13.0-integrity'
-INDEX_SCHEMA_VERSION=7
+INDEX_SCHEMA_VERSION=8
 
 # Ctrl+Q Tanı canlı ilerleme (okuma/index/yazma). Ortak yazılabilir SQLite yok.
 _BUILD_PROGRESS_LOCK=threading.RLock()
@@ -111,6 +111,8 @@ ALIASES={
  'material_doc':['Malzeme belgesi','Malzeme Belgesi'],
  'doc_year':['Malzeme belgesi yılı','Belge yılı','Mali yıl'],
  'doc_item':['Malzeme belgesi kalemi','Belge kalemi','Kalem'],
+ # ZMM048 rezervasyon kalemi (F-003). 'Kalem' doc_item ile kesişir; ZMM048 yolu yalnız res_item okur.
+ 'res_item':['Kalem','Rezervasyon kalemi','Rezervasyon Kalemi','Kalem No','Kalem numarası','Item','Item No','Sıra','Sıra No'],
  'source_plant':['TESLİM EDEN ÜY','Kaynak ÜY','Kaynak Üretim Yeri'],
  'doc_date':['Belge tarihi','Belge Tarihi','Giriş Tarihi'],
  'posting_date':['Kayıt tarihi','Kayıt Tarihi'],
@@ -512,7 +514,7 @@ def _create_schema(c:sqlite3.Connection):
       id INTEGER PRIMARY KEY,uy TEXT,dy TEXT,dy_desc TEXT,main REAL,cash REAL,manual REAL,stock_value REAL,available REAL,search_text TEXT
     );
     CREATE TABLE zmm048(
-      id INTEGER PRIMARY KEY,reservation_no TEXT,material_code TEXT,material_desc TEXT,qty REAL,uom TEXT,source_uy TEXT,source_dy TEXT,target_uy TEXT,target_dy TEXT
+      id INTEGER PRIMARY KEY,reservation_no TEXT,material_code TEXT,res_item TEXT,material_desc TEXT,qty REAL,uom TEXT,source_uy TEXT,source_dy TEXT,target_uy TEXT,target_dy TEXT
     );
     CREATE TABLE kesif(
       id INTEGER PRIMARY KEY,work_code TEXT,sheet TEXT,row_no INTEGER,dy TEXT,group_no TEXT,group_desc TEXT,contractor TEXT,project TEXT,project_norm TEXT,
@@ -582,12 +584,16 @@ def _insert_z98(c,f):
 def _insert_z048(c,f):
     hdr=None;ix={};buf=[];count=0
     for kind,row,rowno in _iter_rows(f):
-        if kind=='__HEADER__':hdr=row;ix={g:idx(hdr,g) for g in ['reservation','material','material_desc','qty','uom','source_uy','source_dy','target_uy','target_dy']};continue
+        if kind=='__HEADER__':
+            hdr=row
+            ix={g:idx(hdr,g) for g in ['reservation','material','res_item','material_desc','qty','uom','source_uy','source_dy','target_uy','target_dy']}
+            continue
         rn=str(cell(row,ix['reservation'])).strip();mc=str(cell(row,ix['material'])).strip()
         if not (rn and mc):continue
-        buf.append((rn,mc,str(cell(row,ix['material_desc'])).strip(),number(cell(row,ix['qty'])),str(cell(row,ix['uom'])).strip(),str(cell(row,ix['source_uy'])).strip(),str(cell(row,ix['source_dy'])).strip(),str(cell(row,ix['target_uy'])).strip(),str(cell(row,ix['target_dy'])).strip()));count+=1
-        if len(buf)>=5000:c.executemany('INSERT INTO zmm048(reservation_no,material_code,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?)',buf);buf=[]
-    if buf:c.executemany('INSERT INTO zmm048(reservation_no,material_code,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?)',buf)
+        res_item=str(cell(row,ix['res_item'])).strip()
+        buf.append((rn,mc,res_item,str(cell(row,ix['material_desc'])).strip(),number(cell(row,ix['qty'])),str(cell(row,ix['uom'])).strip(),str(cell(row,ix['source_uy'])).strip(),str(cell(row,ix['source_dy'])).strip(),str(cell(row,ix['target_uy'])).strip(),str(cell(row,ix['target_dy'])).strip()));count+=1
+        if len(buf)>=5000:c.executemany('INSERT INTO zmm048(reservation_no,material_code,res_item,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?,?)',buf);buf=[]
+    if buf:c.executemany('INSERT INTO zmm048(reservation_no,material_code,res_item,material_desc,qty,uom,source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?,?)',buf)
     return count
 
 def _insert_kesif(c,f):
@@ -683,7 +689,7 @@ def _finalize(c:sqlite3.Connection):
     CREATE INDEX IF NOT EXISTS ix_mb52_depot ON mb52(plant,dy);
     CREATE INDEX IF NOT EXISTS ix_mb52_mat ON mb52(material_code);
     CREATE INDEX IF NOT EXISTS ix_z98_depot ON zmm098(uy,dy);
-    CREATE INDEX IF NOT EXISTS ix_z048_res ON zmm048(reservation_no,material_code);
+    CREATE INDEX IF NOT EXISTS ix_z048_res ON zmm048(reservation_no,material_code,res_item);
     CREATE INDEX IF NOT EXISTS ix_kesif_main ON kesif(work_code,dy,material_code);
     CREATE INDEX IF NOT EXISTS ix_kesif_project ON kesif(work_code,dy,project_norm,material_code);
     CREATE INDEX IF NOT EXISTS ix_kesif_status ON kesif(work_code,issue,mismatch,duplicate,remaining);
@@ -759,7 +765,7 @@ def _quality_checks(c:sqlite3.Connection, expected_sources:Dict[str,Any])->Dict[
     add('ZMM098_DUPLICATE_DEPOT','ZMM098','WARNING',scalar('SELECT COUNT(*) FROM (SELECT uy,dy,COUNT(*) c FROM zmm098 GROUP BY uy,dy HAVING c>1)'),'Aynı ZMM098 ÜY+depo anahtarında mükerrer kayıt bulundu.','SELECT uy,dy,COUNT(*) count FROM zmm098 GROUP BY uy,dy HAVING count>1 LIMIT 5')
     add('ZMM098_ORPHAN_DEPOT','ZMM098','WARNING',scalar("SELECT COUNT(*) FROM zmm098 z WHERE z.dy<>'' AND NOT EXISTS(SELECT 1 FROM depots d WHERE d.dy=z.dy)"),'ZMM098 deposu depo ana verisinde eşleşmedi.',"SELECT uy,dy,dy_desc FROM zmm098 z WHERE z.dy<>'' AND NOT EXISTS(SELECT 1 FROM depots d WHERE d.dy=z.dy) LIMIT 5")
 
-    add('ZMM048_DUPLICATE_RES_MAT','ZMM048','WARNING',scalar('SELECT COUNT(*) FROM (SELECT reservation_no,material_code,COUNT(*) c FROM zmm048 GROUP BY reservation_no,material_code HAVING c>1)'),'Aynı Rezervasyon+Malzeme anahtarında birden fazla ZMM048 satırı bulundu. Kalem no kaynağı ayrıca doğrulanmalıdır.','SELECT reservation_no,material_code,COUNT(*) count FROM zmm048 GROUP BY reservation_no,material_code HAVING count>1 LIMIT 5')
+    add('ZMM048_DUPLICATE_RES_MAT','ZMM048','WARNING',scalar('SELECT COUNT(*) FROM (SELECT reservation_no,material_code,IFNULL(res_item,\'\'),COUNT(*) c FROM zmm048 GROUP BY reservation_no,material_code,IFNULL(res_item,\'\') HAVING c>1)'),'Aynı Rezervasyon+Malzeme+Kalem anahtarında birden fazla ZMM048 satırı bulundu.','SELECT reservation_no,material_code,IFNULL(res_item,\'\') res_item,COUNT(*) count FROM zmm048 GROUP BY reservation_no,material_code,IFNULL(res_item,\'\') HAVING count>1 LIMIT 5')
     add('ZMM048_NONPOSITIVE_QTY','ZMM048','WARNING',scalar('SELECT COUNT(*) FROM zmm048 WHERE qty<=0'),'ZMM048 rezervasyon miktarı sıfır veya negatif.','SELECT reservation_no,material_code,qty,target_dy FROM zmm048 WHERE qty<=0 LIMIT 5')
     add('ZMM048_ORPHAN_TARGET','ZMM048','WARNING',scalar("SELECT COUNT(*) FROM zmm048 z WHERE z.target_dy<>'' AND NOT EXISTS(SELECT 1 FROM depots d WHERE d.dy=z.target_dy)"),'ZMM048 hedef deposu depo ana verisinde eşleşmedi.',"SELECT reservation_no,material_code,target_uy,target_dy FROM zmm048 z WHERE z.target_dy<>'' AND NOT EXISTS(SELECT 1 FROM depots d WHERE d.dy=z.target_dy) LIMIT 5")
 
@@ -852,7 +858,7 @@ def _delta_key_core(key: str) -> str:
 
 
 def _delete_keyed_rows(c: sqlite3.Connection, source: str, keys: Iterable[str]) -> int:
-    """F-003: kaldırılan/değişen anahtarları tablodan sil (ZMM098/MB52/MB51)."""
+    """F-003: kaldırılan/değişen anahtarları tablodan sil (ZMM098/MB52/MB51/ZMM048)."""
     source = str(source or '').upper()
     deleted = 0
     seen = set()
@@ -881,6 +887,15 @@ def _delete_keyed_rows(c: sqlite3.Connection, source: str, keys: Iterable[str]) 
                 (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]),
             )
             deleted += int(c.execute('SELECT changes()').fetchone()[0] or 0)
+        elif source == 'ZMM048' and len(parts) >= 7:
+            # BUSINESS_KEYS: reservation|material|res_item|source_uy|source_dy|target_uy|target_dy
+            c.execute(
+                'DELETE FROM zmm048 WHERE IFNULL(reservation_no,\'\')=? AND IFNULL(material_code,\'\')=? '
+                'AND IFNULL(res_item,\'\')=? AND IFNULL(source_uy,\'\')=? AND IFNULL(source_dy,\'\')=? '
+                'AND IFNULL(target_uy,\'\')=? AND IFNULL(target_dy,\'\')=?',
+                (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]),
+            )
+            deleted += int(c.execute('SELECT changes()').fetchone()[0] or 0)
     return deleted
 
 
@@ -901,7 +916,7 @@ def _insert_source_delta(c: sqlite3.Connection, source: str, info: Dict[str, Any
     if not touch_keys or not info:
         return 0
     # Geçici: hedef satırları dosyadan süzüp mevcut insert yardımcılarına vermek yerine
-    # dosya başına filtreli mini insert (ZMM098/MB52/MB51).
+    # dosya başına filtreli mini insert (ZMM098/MB52/MB51/ZMM048).
     count = 0
     for f in info.get('files') or []:
         _begin_file_progress(source, f, phase='okuma')
@@ -911,6 +926,55 @@ def _insert_source_delta(c: sqlite3.Connection, source: str, info: Dict[str, Any
             count += _insert_mb52_delta(c, f, touch_keys)
         elif source == 'MB51':
             count += _insert_mb51_delta(c, f, touch_keys)
+        elif source == 'ZMM048':
+            count += _insert_z048_delta(c, f, touch_keys)
+    return count
+
+
+def _insert_z048_delta(c, f, touch_keys: set) -> int:
+    """ZMM048 satır delta: yalnız added/changed kalem satırlarını ekle."""
+    hdr = None
+    ix = {}
+    buf = []
+    count = 0
+    for kind, row, rowno in _iter_rows(f):
+        if kind == '__HEADER__':
+            hdr = row
+            ix = {g: idx(hdr, g) for g in [
+                'reservation', 'material', 'res_item', 'material_desc', 'qty', 'uom',
+                'source_uy', 'source_dy', 'target_uy', 'target_dy',
+            ]}
+            continue
+        rn = str(cell(row, ix['reservation'])).strip()
+        mc = str(cell(row, ix['material'])).strip()
+        if not (rn and mc):
+            continue
+        res_item = str(cell(row, ix['res_item'])).strip()
+        suy = str(cell(row, ix['source_uy'])).strip()
+        sdy = str(cell(row, ix['source_dy'])).strip()
+        tuy = str(cell(row, ix['target_uy'])).strip()
+        tdy = str(cell(row, ix['target_dy'])).strip()
+        if not _row_matches_delta_keys('ZMM048', [rn, mc, res_item, suy, sdy, tuy, tdy], touch_keys):
+            continue
+        buf.append((
+            rn, mc, res_item, str(cell(row, ix['material_desc'])).strip(),
+            number(cell(row, ix['qty'])), str(cell(row, ix['uom'])).strip(),
+            suy, sdy, tuy, tdy,
+        ))
+        count += 1
+        if len(buf) >= 5000:
+            c.executemany(
+                'INSERT INTO zmm048(reservation_no,material_code,res_item,material_desc,qty,uom,'
+                'source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?,?)',
+                buf,
+            )
+            buf = []
+    if buf:
+        c.executemany(
+            'INSERT INTO zmm048(reservation_no,material_code,res_item,material_desc,qty,uom,'
+            'source_uy,source_dy,target_uy,target_dy) VALUES(?,?,?,?,?,?,?,?,?,?)',
+            buf,
+        )
     return count
 
 
@@ -1209,9 +1273,10 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
     """Yeni motoru staging alanda kurar; ACTIVE pointer yalnız tam doğrulama sonrası değişir.
 
     changed_sources verilirse önceki ACTIVE indeksten kopyalanır ve yalnız değişen
-    kaynak tabloları yenilenir. supportsRowDelta olan ZMM098/MB52/MB51 için anahtarlı
-    satır deltası uygulanır. MB51'de yeni özetten düşen satırlar (removedKeys) silinmez;
-    tablo-reload yolunda `_retain_mb51_history` ile önceki indeksten korunur.
+    kaynak tabloları yenilenir. supportsRowDelta olan ZMM098/MB52/MB51/ZMM048 için
+    anahtarlı satır deltası uygulanır. MB51'de yeni özetten düşen satırlar (removedKeys)
+    silinmez; tablo-reload yolunda `_retain_mb51_history` ile önceki indeksten korunur.
+    ZMM048 açık rezervasyon snapshot'ıdır — removedKeys silinir (MB51 geçmiş koruması yok).
     """
     app_dir=Path(app_dir);cache=storage_root(app_dir);cache.mkdir(parents=True,exist_ok=True)
     sig=current_signature(sources);rules=_ruleset_info(app_dir);stamp=time.strftime('%Y%m%dT%H%M%S');build_id=f"IDX-{stamp}-{sig['digest'][:10]}-{uuid4().hex[:12]}"
@@ -1227,15 +1292,33 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
     previous_db=Path(previous.get('indexDb') or '')
     if not previous_db.is_file():
         previous_db=Path()
+    previous_schema=0
+    if previous_db.is_file():
+        try:
+            with sqlite3.connect(str(previous_db)) as pc:
+                row=pc.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                previous_schema=int((row[0] if row else 0) or 0)
+        except Exception:
+            previous_schema=0
     all_sources={'ZMM048','MB51','MB52','ZMM098','TANIMLAR','KESIFLER'}
-    use_incremental=bool(changed) and previous_db.is_file() and changed < all_sources and changed.issubset(all_sources)
-    # F-003: ZMM098/MB52/MB51 anahtarlı satır delta (supportsRowDelta); diğerleri tablo reload.
+    # Schema mismatch → full rebuild (v8 zmm048.res_item); avoid ALTER on copied DB.
+    use_incremental=(
+        bool(changed) and previous_db.is_file() and changed < all_sources
+        and changed.issubset(all_sources) and previous_schema == INDEX_SCHEMA_VERSION
+    )
+    # F-003: ZMM098/MB52/MB51/ZMM048 anahtarlı satır delta (supportsRowDelta); diğerleri tablo reload.
     row_delta_sources=set()
     if use_incremental and row_diffs:
         for src in changed:
             diff=(row_diffs or {}).get(src) or {}
-            if diff.get('supportsRowDelta') and src in ('ZMM098','MB52','MB51') and 'addedKeys' in diff:
-                row_delta_sources.add(src)
+            if not (diff.get('supportsRowDelta') and src in ('ZMM098','MB52','MB51','ZMM048') and 'addedKeys' in diff):
+                continue
+            # Kalemsiz occurrence (#n) sibling kaybını önlemek için ZMM048'de full reload.
+            if src == 'ZMM048':
+                delta_keys = list(diff.get('addedKeys') or []) + list(diff.get('changedKeys') or []) + list(diff.get('removedKeys') or [])
+                if any('#' in str(k) for k in delta_keys):
+                    continue
+            row_delta_sources.add(src)
     if use_incremental:
         stats['incremental']=True
         stats['rowDelta']=bool(row_delta_sources)
@@ -1255,7 +1338,7 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
                     changed_keys=set(diff.get('changedKeys') or [])
                     removed_keys=set(diff.get('removedKeys') or [])
                     # MB51 geçmiş: yeni özetten düşen satırlar silinmez (tarih filtresi daralması).
-                    # ZMM098/MB52 snapshot: removed da silinir.
+                    # ZMM098/MB52/ZMM048 snapshot: removed da silinir.
                     delete_keys=set(changed_keys)
                     if source != 'MB51':
                         delete_keys |= removed_keys
@@ -1422,14 +1505,15 @@ def grid_reservations(index_db:Path,q:str,page:int,size:int,column_filters=None,
     if nq:
         where=' WHERE lower(reservation_no||\' \'||material_code||\' \'||material_desc||\' \'||source_uy||\' \'||source_dy||\' \'||target_uy||\' \'||target_dy) LIKE ?'
         args=['%'+nq+'%']
-    fields={'reservationNo':'reservation_no','materialCode':'material_code','materialDesc':'material_desc','qty':'qty','uom':'uom','sourceUY':'source_uy','sourceDY':'source_dy','recvUY':'target_uy','recvDY':'target_dy'}
+    fields={'reservationNo':'reservation_no','materialCode':'material_code','itemNo':'res_item','materialDesc':'material_desc','qty':'qty','uom':'uom','sourceUY':'source_uy','sourceDY':'source_dy','recvUY':'target_uy','recvDY':'target_dy'}
     more,vals=_q28_grid_predicates(column_filters or {},fields)
     where+=(' AND ' if where else ' WHERE ')+' AND '.join(more) if more else ''
     args+=vals
     with connect(index_db) as c:
         total=c.execute('SELECT COUNT(*) FROM zmm048'+where,args).fetchone()[0]
         rows=c.execute(
-            'SELECT reservation_no reservationNo,material_code materialCode,material_desc materialDesc,qty,uom,'
+            'SELECT reservation_no reservationNo,material_code materialCode,IFNULL(res_item,\'\') itemNo,'
+            'material_desc materialDesc,qty,uom,'
             'source_uy sourceUY,source_dy sourceDY,target_uy recvUY,target_dy recvDY FROM zmm048'
             +where+_q28_grid_order(fields,sort_by,sort_dir)+' LIMIT ? OFFSET ?',args+[size,off]).fetchall()
     pages=max(1,(total+size-1)//size)
@@ -1441,14 +1525,15 @@ def decision_dataset(index_db:Path,source:str):
     with connect(index_db) as c:
         if src=='ZMM048':
             rows=c.execute(
-                'SELECT reservation_no reservationNo,material_code materialCode,material_desc materialDesc,'
-                'qty,uom,source_uy sourceUY,source_dy sourceDY,target_uy recvUY,target_dy recvDY '
-                'FROM zmm048 ORDER BY reservation_no,material_code,id').fetchall()
+                'SELECT reservation_no reservationNo,material_code materialCode,IFNULL(res_item,\'\') itemNo,'
+                'material_desc materialDesc,qty,uom,source_uy sourceUY,source_dy sourceDY,'
+                'target_uy recvUY,target_dy recvDY '
+                'FROM zmm048 ORDER BY reservation_no,material_code,res_item,id').fetchall()
             out=[]
             for i,r in enumerate(rows,1):
                 d=dict(r)
                 out.append({
-                    'rowNo':i,'itemNo':'','reservationNo':d.get('reservationNo') or '','status':'',
+                    'rowNo':i,'itemNo':d.get('itemNo') or '','reservationNo':d.get('reservationNo') or '','status':'',
                     'approvalStatus':'','sourceUY':d.get('sourceUY') or '','sourceDY':d.get('sourceDY') or '',
                     'sourceDYDesc':'','recvUY':d.get('recvUY') or '','recvDY':d.get('recvDY') or '',
                     'recvUYDesc':'','movementType':'','materialCode':d.get('materialCode') or '',
