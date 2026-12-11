@@ -1733,10 +1733,18 @@ async function pollSourceUpdateStatus(){if(document.hidden||sourceLoadInFlight||
   if(epoch!==(state.meta.evidenceEpoch||0))return;
   console.warn('Monitor poll:',e);
   const eng=state.meta.dataEngine||{};
-  const usable=!!(eng.usable||eng.ready)&&(state.meta.sourceAccess?.current===true);
+  const accessOk=state.meta.sourceAccess?.current===true;
+  const usable=!!(eng.usable||eng.ready)&&accessOk;
+  // Cold INDEX sırasında usable=0; building iken de soft — korkutucu MONITOR timeout yok (DTK-76).
+  const building=!!eng.building&&accessOk;
+  const soft=usable||building;
   const timed=e?.name==='AbortError'||/timeout|abort|zaman aşımı/i.test(String(e.message||e));
-  const softDetail=usable?(timed?'engine usable — poll gecikti (INDEX/GIL); kaynak korunuyor':'engine usable — '+(e.message||e)):(e.message||e);
-  try{logSourceOp('MONITOR',usable?'soft':(timed?'timeout':'error'),softDetail)}catch(_){}
+  const softDetail=soft
+    ?(timed
+      ?(usable?'engine usable — poll gecikti (INDEX/GIL); kaynak korunuyor':'engine building — poll gecikti (INDEX); kaynak korunuyor')
+      :(usable?'engine usable — '+(e.message||e):'engine building — '+(e.message||e)))
+    :(e.message||e);
+  try{logSourceOp('MONITOR',soft?'soft':(timed?'timeout':'error'),softDetail)}catch(_){}
 }}
 
 async function sourceUpdateChoice(choice){const item=sourceUpdateCurrent;if(!item)return;const source=item.source;if(choice==='keep'){$('#sourceUpdateKeep').disabled=true;try{await fetchApiJson('/api/source-update-choice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source,choice:'keep'})},20000);toast(`${sourceUpdateLabel(source)} için eski veriyle devam ediliyor.`,'info');closeSourceUpdateModal();await loadSources({silent:true,forceScan:true})}catch(e){toast('Kaynak tercihi kaydedilemedi: '+e.message,'error')}finally{if($('#sourceUpdateKeep'))$('#sourceUpdateKeep').disabled=false}return}

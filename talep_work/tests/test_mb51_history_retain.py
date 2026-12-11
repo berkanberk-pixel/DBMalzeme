@@ -75,6 +75,52 @@ class Mb51HistoryRetainTests(unittest.TestCase):
             finally:
                 os.environ.pop('TALEP_INDEX_ROOT', None)
 
+    def test_full_reload_skips_retain_even_with_previous(self):
+        """DTK-76: cold/full-reload previous üzerinde kuadratik retain çalıştırmasın."""
+        with tempfile.TemporaryDirectory() as td:
+            app = Path(td) / 'app'
+            app.mkdir()
+            (app / 'CURRENT_RULES.json').write_text('{"version":"test"}', encoding='utf-8')
+            data = Path(td) / 'data'
+            data.mkdir()
+            first = data / 'mb51_a.csv'
+            second = data / 'mb51_b.csv'
+            _write_csv(first, [
+                ['DOC1', '2024', '1', '311', '1000', 'D1', 'M1', '5', '01.01.2024'],
+                ['DOC2', '2024', '1', '311', '1000', 'D1', 'M2', '3', '02.01.2024'],
+            ])
+            _write_csv(second, [
+                ['DOC2', '2024', '1', '311', '1000', 'D1', 'M2', '3', '02.01.2024'],
+            ])
+
+            def info(path):
+                return {
+                    'MB51': {
+                        'files': [{
+                            'path': str(path), 'name': path.name, 'role': 'MB51',
+                            'delimiter': ';', 'encoding': 'utf-8-sig', 'headerRow': 0,
+                        }],
+                        'size': path.stat().st_size, 'lastModified': 1, 'origin': 'test',
+                    }
+                }
+
+            import os
+            os.environ['TALEP_INDEX_ROOT'] = str(Path(td) / 'index')
+            try:
+                ie.build_engine(app, info(first), build_parquet=False)
+                # changed_sources yok → full reload; DOC1 previous'ta kalsa da retain yok.
+                cold = ie.build_engine(app, info(second), build_parquet=False)
+                self.assertFalse(cold.get('incremental'))
+                self.assertEqual(int(cold.get('retainedMb51') or 0), 0)
+                hist = (cold.get('sources') or {}).get('_mb51_history') or {}
+                self.assertEqual(hist.get('skipped'), 'full-reload')
+                db = Path(cold['index_db'])
+                with ie.connect(db) as c:
+                    docs = {r[0] for r in c.execute('SELECT DISTINCT doc FROM mb51')}
+                self.assertEqual(docs, {'DOC2'})
+            finally:
+                os.environ.pop('TALEP_INDEX_ROOT', None)
+
 
 if __name__ == '__main__':
     unittest.main()
