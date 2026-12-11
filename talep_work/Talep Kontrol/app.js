@@ -1764,73 +1764,15 @@ async function sourceUpdateChoice(choice){const item=sourceUpdateCurrent;if(!ite
   finally{sourceUpdateInFlight=false}
 }
 async function selectSourceFile(source){const buttons=$$(`.source-change-btn[data-source="${source}"],.dc-source-change[data-source="${source}"]`);buttons.forEach(b=>b.disabled=true);try{const data=await fetchApiJson('/api/source-select-file',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source})},330000);if(data.cancelled)return;toast(`${sourceUpdateLabel(source)} için yeni kaynak seçildi; sessiz ACTIVE accept uygulanacak.`,'info',6500);await loadSources({silent:true,forceScan:true});const item=(state.meta.pendingSourceUpdates||[]).find(x=>x.source===source);if(item&&state.meta.silentActiveAccept===false)openSourceUpdateModal(item);if($('#dataCenterView')?.classList.contains('active'))await loadDataCenter()}catch(e){toast('Kaynak dosyası seçilemedi: '+e.message,'error',7000)}finally{buttons.forEach(b=>b.disabled=false)}}
-function bindSourceHealthActions(root=document){root.querySelectorAll?.('.source-change-btn').forEach(b=>b.onclick=()=>selectSourceFile(b.dataset.source));root.querySelectorAll?.('.source-pending-review').forEach(b=>b.onclick=()=>{const item=(state.meta.pendingSourceUpdates||[]).find(x=>x.source===b.dataset.source);if(item)openSourceUpdateModal(item)})}
-function isDataCenterActive(){return !!$('#dataCenterView')?.classList.contains('active')}
-function syncSourceHealthPanelVisibility(){
-  const details=$('#dataHealthDetails');
-  if(!details)return;
-  // Full health/teşhis table only on Veri Merkezi — not every menu.
-  details.hidden=!isDataCenterActive();
-  if(isDataCenterActive())details.open=true;
-}
 function renderCommon(){
+  // Global chrome: yalnız kritik salt-okunur erişim. Kaynak sağlığı / güncellik tabloları Veri Merkezi sekmelerinde.
   const diag=state.meta.sourceAccess?.diagnosis||{};
-  const fresh=(state.meta.freshnessWarnings||[]).map(w=>`<div class="inline-warn"><strong>Güncellik</strong> · ${esc(w.message||'')}</div>`).join('');
   const diagBlock=!state.meta.sourceAccess?.current?`<div class="inline-error"><strong>Salt okunur görünüm</strong> · ${esc(state.meta.sourceAccess?.reason||'Kaynak durumu doğrulanamadı.')}<div class="source-access-diag"><code>${esc(diag.reasonCode||'READONLY')}</code> · eksik: ${esc((diag.missing||[]).join(', ')||'—')} · motor: ${esc(String(diag.dataEngine?.status||'—'))}/usable=${diag.dataEngine?.usable?'1':'0'}/building=${diag.dataEngine?.building?'1':'0'} · sürüm: ${esc(diag.appVersion||state.meta.serviceVersion||'—')} · release: ${esc(diag.releaseId||state.meta.releaseId||'—')}</div></div>`:'';
-  const net=state.meta.sourceAccess?.current&&state.meta.sourceAccess?.networkNote?`<div class="inline-warn"><strong>Merkezi kayıt</strong> · ${esc(state.meta.sourceAccess.networkNote)}</div>`:'';
   const banner=$('#sourceAccessBanner');
   if(banner){
-    // Compact alerts on all pages; full table stays in Veri Merkezi.
-    const html=`${diagBlock}${fresh}${net}`;
-    banner.innerHTML=html;
-    banner.hidden=!html;
+    banner.innerHTML=diagBlock;
+    banner.hidden=!diagBlock;
     if(diag.logLine)try{console.info(diag.logLine)}catch(_){}
-  }
-  syncSourceHealthPanelVisibility();
-  const health=$('#dataHealth');
-  if(health&&isDataCenterActive()){
-    const healthItems=state.meta.sourceHealth?.sources||[];const hmap=new Map(healthItems.map(x=>[String(x.source||'').toUpperCase(),x]));
-    const pendingMap=new Map((state.meta.pendingSourceUpdates||[]).map(x=>[String(x.source||'').toUpperCase(),x]));
-    const rows=['ZMM048','MB51','MB52','ZMM098','TESIS','KET','BAKIM','LED'].map(src=>{const h=hmap.get(src)||(['TESIS','KET','BAKIM','LED'].includes(src)?(hmap.get('KESIFLER')||{}):{}),level=String(h.health||(!state.files[src]&&['ZMM048','MB51','MB52','ZMM098'].includes(src)?'CRITICAL':'NORMAL')).toUpperCase(),p=pendingMap.get(src);return `<tr><td><strong>${esc(FRIENDLY[src]||src)}</strong></td><td class="health-state-cell"><span class="health-state-dot normal ${level==='NORMAL'?'on':'off'}">${level==='NORMAL'?'Normal':'—'}</span></td><td class="health-state-cell"><span class="health-state-dot warning ${level==='WARNING'?'on':'off'}">${level==='WARNING'?'Uyarı':'—'}</span></td><td class="health-state-cell"><span class="health-state-dot critical ${level==='CRITICAL'?'on':'off'}">${level==='CRITICAL'?'Kritik':'—'}</span></td><td>${h.age_hours!=null?Number(h.age_hours).toFixed(1)+' sa':'—'}</td><td>${p?`<button class="dc-pending-btn source-pending-review" data-source="${esc(src)}" type="button">Yeni veri bekliyor</button>`:'—'}</td><td><button class="source-health-action source-change-btn" data-source="${esc(src)}" type="button">Kaynak Dosyasını Değiştir</button></td></tr>`}).join('');
-    health.innerHTML=`${diagBlock}${fresh}${net}<div class="source-health-inline"><div class="source-health-inline-head"><strong>Kaynak Sağlığı</strong><span>24s üzeri yalnız uyarıdır (kilit değil). Yeni adaylar sessiz ACTIVE accept ile alınır; manuel Verileri Yenile de çalışır.</span></div><div class="table-wrap"><table><thead><tr><th>Kaynak</th><th>Normal</th><th>Uyarı</th><th>Kritik</th><th>Veri Yaşı</th><th>Yeni Veri</th><th>İşlem</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-    bindSourceHealthActions(health);
-  }
-
-  const roots=$('#fixedRoots');
-  if(roots){
-    const list=[];
-    if(state.meta.externalRoot)list.push(`<span class="root-chip">Öncelikli: ${esc(state.meta.externalRoot)}</span>`);
-    if(state.meta.bundledRoot&&!state.meta.externalRoot)list.push(`<span class="root-chip">Paket yedeği: ${esc(state.meta.bundledRoot)}</span>`);
-    roots.innerHTML=list.join('');
-  }
-
-  const cards=$('#sourceCards');
-  if(cards){
-    cards.innerHTML=SOURCES.map(src=>{
-      const f=state.files[src],s=fileState(src);
-      if(!f){
-        return `<div class="source-card"><div class="name">${esc(FRIENDLY[src]||src)}</div><div class="meta">${badge('Bulunamadı','bad')}</div></div>`;
-      }
-      const origin=({'external':'Dış klasör','central-source-cache':'0-Database','bundled':'Paket içi'})[f.origin]||'Yerel kopya';
-      const originCls=f.origin==='bundled'?' bundled':'';
-      const size=f.size?`${(Number(f.size)/1024/1024).toLocaleString('tr-TR',{maximumFractionDigits:1})} MB`:'';
-      const fileNames=(f.files||[]).map(x=>x.name).join(' • ');const conf=f.confidence?` · İçerikten %${f.confidence}`:'';
-      return `<div class="source-card">
-        <div class="name">${esc(FRIENDLY[src]||src)}</div>
-        <div class="meta">${badge(s.label,s.cls)}${size?` · ${esc(size)}`:''}${esc(conf)}</div>
-        <span class="source-origin${originCls}">${esc(origin)}</span>
-        <div class="path">${esc(fileNames||f.path||f.name||'')}</div>
-      </div>`;
-    }).join('');
-  }
-
-  const diagEl=$('#diagnostics');
-  if(diagEl){
-    if(!state.diagnostics.length){
-      diagEl.innerHTML=`<div class="diag ok">Veri kaynaklarında kritik bir tutarsızlık algılanmadı.</div>`;
-    }else{
-      diagEl.innerHTML=state.diagnostics.map(d=>`<div class="diag ${d.level==='bad'?'bad':d.level==='warn'?'warn':'ok'}">${esc(d.text||'')}</div>`).join('');
-    }
   }
 
   const mode=$('#sourceModeBadge');
@@ -4362,8 +4304,6 @@ function activateStandaloneView(viewId){
       :'decision';
     x.classList.toggle('active',x.dataset.view===target);
   });
-  syncSourceHealthPanelVisibility();
-  if(isDataCenterActive())renderCommon();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function showControlRecords(){activateStandaloneView('recordsView');loadControlRecords(true)}
