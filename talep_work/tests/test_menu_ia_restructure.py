@@ -49,6 +49,19 @@ class MenuIaRestructureTests(unittest.TestCase):
         self.assertIn("OPS_TAB_LABELS", menu)
         self.assertNotIn("'diff'", menu.split('OPS_TAB_LABELS')[1].split('];')[0])
 
+    def test_ops_submenu_preserves_original_nav_for_load(self):
+        """Ket/Bakım/Tesis/Led tab virtuals must not replace app-bound ops nav handlers."""
+        menu = (ROOT / 'operations-experience.js').read_text(encoding='utf-8')
+        self.assertIn('q28-nav-stash', menu)
+        self.assertIn('q28-menu-original', menu)
+        self.assertIn(':not(.q28-virtual)', menu)
+        self.assertIn('function navNode(key)', menu)
+        self.assertIn("OPS_VIEWS", menu)
+        # openOpsReportTab still routes through navTo (original), then report tab
+        self.assertIn('function openOpsReportTab(view,tab)', menu)
+        self.assertIn("navTo(view)", menu.split('function openOpsReportTab')[1].split('function ')[0])
+        self.assertIn("['Kesin Kayıt','finalRecord']", menu)
+
     def test_ux28j_defers_nav_keeps_finalrecord_token(self):
         ux = (ROOT / 'ux28j.js').read_text(encoding='utf-8')
         self.assertIn("'finalRecord'", ux)

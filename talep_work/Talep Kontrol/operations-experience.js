@@ -13,16 +13,28 @@ const OPS_TAB_LABELS=[
  ['Keşif','discovery']
 ];
 const WORK_VIEW_CODE={opsBakim:'B',opsKet:'K',opsLed:'L',opsTesis:'T'};
-function navTo(key){const n=$(`.nav-item[data-view="${key}"]`);if(n){n.click();return;}if(key==='dashboard'){ $$('.view').forEach(v=>v.classList.remove('active'));$('#dashboardView')?.classList.add('active');try{window.loadDashboardView?.()}catch(e){console.warn(e)}}}
+const OPS_VIEWS=new Set(Object.keys(WORK_VIEW_CODE));
+/** Prefer app-bound originals. Virtual tab buttons also carry data-view and must never be clicked for view switch (recursion + no loadWorkOperations). */
+function navNode(key){
+ return $(`.nav-item.q28-menu-original[data-view="${key}"]`)
+  || $(`#q28-nav-stash .nav-item[data-view="${key}"]`)
+  || $(`.nav-item[data-view="${key}"]:not(.q28-virtual)`);
+}
+function navTo(key){
+ const n=navNode(key);
+ if(n){n.click();return;}
+ if(key==='dashboard'){ $$('.view').forEach(v=>v.classList.remove('active'));$('#dashboardView')?.classList.add('active');try{window.loadDashboardView?.()}catch(e){console.warn(e)}}
+}
 function openOpsReportTab(view,tab){
  navTo(view);
  const apply=()=>{
   const code=WORK_VIEW_CODE[view];
   const sec=code?document.querySelector(`.work-operations-view[data-work-code="${code}"]`):null;
-  const btn=sec?.querySelector(`[data-report-tab="${tab}"]`);
+  if(!sec||!sec.classList.contains('active'))return;
+  const btn=sec.querySelector(`[data-report-tab="${tab}"]`);
   if(btn&&!btn.hidden)btn.click();
  };
- setTimeout(apply,40);setTimeout(apply,200);
+ setTimeout(apply,40);setTimeout(apply,200);setTimeout(apply,600);
 }
 const actions={
   import:()=>{navTo('data-center');setTimeout(()=>$('.dc-tab[data-dc-tab="dataPrep"]')?.click(),100)},
@@ -49,6 +61,7 @@ function openDataCenterTab(name){
 function mk(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function item(label,action,view,tab){
  const b=mk('button','nav-item nav-item-child q28-virtual',label);b.type='button';
+ // Keep data-view for pins/tests, but navTo ignores .q28-virtual so originals drive loadWorkOperations.
  if(view)b.dataset.view=view;
  if(tab)b.dataset.reportTab=tab;
  b.addEventListener('click',()=>{
@@ -102,8 +115,17 @@ function menu(){const nav=$('.sidebar-nav');if(!nav||nav.dataset.fix28q)return;
   }
   det.appendChild(wrap);nav.appendChild(det);
  }
- // Hide unused originals that were not attached (e.g. leftover section labels already cleared).
- Object.entries(orig).forEach(([k,n])=>{if(!seen.has(k)&&n.isConnected&&n.closest('.sidebar-bottom'))n.hidden=true});
+ // Ops groups only expose report-tab virtuals; originals would be detached by replaceChildren and
+ // navTo would hit those virtuals → no initNav/loadWorkOperations. Stash unused originals (hidden)
+ // so programmatic navTo still fires app.js handlers. sidebar-bottom leftovers stay hidden in place.
+ let stash=$('#q28-nav-stash');
+ if(!stash){stash=mk('div');stash.id='q28-nav-stash';stash.hidden=true;stash.setAttribute('aria-hidden','true');document.body.appendChild(stash)}
+ Object.entries(orig).forEach(([k,n])=>{
+  if(seen.has(k))return;
+  if(n.closest?.('.sidebar-bottom')){n.hidden=true;return}
+  if(OPS_VIEWS.has(k)||!n.isConnected){stash.appendChild(n);return}
+  if(n.isConnected)n.hidden=true;
+ });
  function animateClose(other){
   if(!other.open||other.dataset.q28Closing==='1')return;
   const panel=other.querySelector('.q28-group-items');other.dataset.q28Closing='1';other.classList.add('q28-collapsing');
@@ -198,5 +220,5 @@ function discoveries(){const view=$('#kesifView');if(!view||$('#q28-discovery-ac
 function trimNoise(){document.querySelectorAll('.o28-panel-title small').forEach(x=>{if(/Fark Listesi bu tabloya birleştirildi/i.test(x.textContent||''))x.remove()});}
 function init(){menu();discoveries();trimNoise();new MutationObserver(trimNoise).observe(document.body,{childList:true,subtree:true})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
-window.FIX28QMenu={showDraft,drafts,syncNavGates,gateAllowed,openOpsReportTab};
+window.FIX28QMenu={showDraft,drafts,syncNavGates,gateAllowed,openOpsReportTab,navTo,navNode};
 })();
