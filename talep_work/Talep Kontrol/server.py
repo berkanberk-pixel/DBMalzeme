@@ -7754,9 +7754,10 @@ def open_browser(port):
 def _initial_engine_prepare():
     """Prepare the first verified read index without delaying the local GUI heartbeat.
 
-    New source revisions must still pass the existing controlled source-acceptance flow.
-    First boot: seed from central read-only 0-Database/KAYNAK_INDEKS when local ACTIVE
-    is missing — usable Index without cold UNC full rebuild. No shared writable SQLite.
+    Halit (sıfırdan): ilk veri 0-Database/KAYNAK_INDEKS seed; farklılıklar Excel’den
+    (async forceScan + accept). Seed fail → usable yok → cold UNC/Excel rebuild
+    (seededFromCentral=0; INDEX MB51 cold). Usable seed → cold yok. Progressive.
+    New source revisions still use controlled acceptance. No shared writable SQLite.
     """
     try:
         # Seed ASAP (before sleep) so first /api/files light can hit usable Index.
@@ -7772,6 +7773,7 @@ def _initial_engine_prepare():
             return
         # Seeded usable Index is enough for progressive boot; skip cold rebuild.
         # Background forceScan / accept will refresh when sources actually change.
+        # Seed fail + not usable → fall through to cold Excel/UNC rebuild below.
         if engine.get('usable'):
             return
         if not engine.get('ready'):

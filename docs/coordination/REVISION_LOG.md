@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## SIFIRDAN-0DB-001 — 2026-12-11 — Sıfırdan 0-DB seed / Excel fark kilidi (DTK-74)
+
+- Halit: «Sıfırdan yüklemede ilk verileri 0-Database’den alsın; farklılıklar varsa Excel’den.» Plan `docs/sifirdan-yukle-0db-excel-plan.md` → **Uygula**; async forceScan+accept kalsın.
+- Davranış zaten hizalı → ürün mantığı değişmedi; test/doküman kilidi + seed-fail (Ctrl+Q: `seededFromCentral=0` + cold MB51) sözleşmesi.
+- Kod yorumu: `central_index_snapshot.py`, `server._initial_engine_prepare`. Test: `test_sifirdan_0db_excel_lock.py`.
+- Dump kök nedeni (neden seed fail) ayrı worker (DTK-75); bu PR yalnız kilit + fail yolu yansıtması.
+- F-010 / progressive / ortak yazılabilir SQLite dokunulmadı.
+- Test: `python3 -m unittest discover -s talep_work/tests -p 'test_sifirdan_0db_excel_lock.py'` → 8 OK.
+
 ## MENU-IA-OPS-001 — 2026-12-11 — Ket/Bakım/Tesis/Led alt menü veri yükleme (DTK-72)
 
 - Halit: #53 sonrası Ket/Bakım/Tesis/Led altında sayfa/veri yok; önceki gibi listelensin; veri duruyor; rapor sekmeleri kalsın; `finalRecord` korunsun.

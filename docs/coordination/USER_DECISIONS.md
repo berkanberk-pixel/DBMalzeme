@@ -1,5 +1,14 @@
 # Kullanıcının teyit ettiği hedefler
 
+## Sıfırdan yükleme 0-DB → Excel — 2026-12-11 (Halit: «uygula»)
+
+Plan: Project `docs/sifirdan-yukle-0db-excel-plan.md`.
+
+1. Sıfırdan yüklemede ilk veriler **0-Database** seed (`KAYNAK_INDEKS`).
+2. Farklılıklar varsa **Excel** (async forceScan + accept / sessiz accept).
+3. Davranış büyük ölçüde uyumlu → **test/doküman kilidi**; ürün sapması yoksa ek mantık yok.
+4. Seed fail (`seededFromCentral=0` + cold MB51) beklenen yedek yol; dump kök nedeni ayrı.
+
 ## Menü IA — 2026-12-11 (Halit: «tammdır» + «devam et» + delta + «Uygula»)
 
 Plan: Project `docs/menu-restructure-plan.md`. Uygulama kodu bu kararla yetkilidir.
