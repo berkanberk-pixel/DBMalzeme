@@ -44,6 +44,10 @@ def stable_project_id(depot, name):
 def read_facts(connection, request, exemptions, fingerprints):
     uy, dy = text(request.get('targetUY')), text(request.get('targetDY'))
     source_uy = text(request.get('sourceUY'))
+    source_dy = text(request.get('sourceDY'))
+    # F-010 / DTK-67: ZMM048 yokken tek bacak MB51 için isteğe bağlı kaynak ipucu
+    # (kapasite Kaynak ÜY/DY). Eksikse tek bacak hedef fiili kaynak uydurmadan sayılır.
+    source_hint = (source_uy, source_dy) if source_uy and source_dy else None
     depots = connection.execute('SELECT DISTINCT uy FROM depots WHERE dy=?', (dy,)).fetchall()
     if {text(r[0]) for r in depots} != {uy}:
         raise BalanceError('Keşif deposu üretim yeri kapsamında tekil olarak doğrulanamadı.')
@@ -114,7 +118,8 @@ def read_facts(connection, request, exemptions, fingerprints):
         remaining = planned_sum
         if planned_sum is not None and not ex.get('discoveryExempt'):
             # F-010: Mevcut kalan = Keşif − MB51 fiili (− bekleyen onay evaluate'de).
-            issued = mb51_reconciliation.depot_discovery_issued(connection, code, uy, dy, material_unit)
+            issued = mb51_reconciliation.depot_discovery_issued(
+                connection, code, uy, dy, material_unit, source_hint=source_hint)
             if not issued.get('verified') or issued.get('actualQty') is None:
                 raise BalanceError(
                     code + ': ' + (issued.get('error') or 'MB51 fiili keşif düşümü doğrulanamadı.')

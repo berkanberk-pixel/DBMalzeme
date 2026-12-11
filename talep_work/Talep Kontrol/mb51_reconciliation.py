@@ -173,16 +173,138 @@ def scope_from_stock_legs(rows, target_uy, target_dy, uom, hint_source=None):
     if len(others) == 1:
         source = others[0]
     else:
-        hint = None
-        if hint_source is not None:
-            hint = (text(hint_source[0]), text(hint_source[1])) if len(hint_source) >= 2 else None
-        if hint and all(hint) and hint in others:
+        hint = _as_depot_hint(hint_source)
+        if hint and hint in others:
             source = hint
         else:
             return None
     if not all(source) or source == target:
         return None
     return make_scope(source[0], source[1], target[0], target[1], resolved)
+
+
+def _as_depot_hint(hint_source):
+    if hint_source is None:
+        return None
+    if len(hint_source) < 2:
+        return None
+    hint = (text(hint_source[0]), text(hint_source[1]))
+    return hint if all(hint) else None
+
+
+def scope_from_single_leg_target(rows, target_uy, target_dy, uom, hint_source=None):
+    """ZMM048 yok + yalnız hedef stok bacağı: kaynak uydurma yok.
+
+    hint_source (COMMITTED veya kapasite Kaynak ÜY/DY) hedeften farklıysa tam
+    kapsam döner. Hint yoksa None — çağıran F-010 için hedef fiili sayar.
+    """
+    target = (text(target_uy), text(target_dy))
+    resolved = unit(uom)
+    if not all(target) or not resolved:
+        return None
+    legs = {(text(r.get('plant')), text(r.get('dy'))) for r in rows
+            if text(r.get('plant')) and text(r.get('dy'))}
+    if legs != {target}:
+        return None
+    if not _has_inbound_target_receipt(rows, target):
+        return None
+    hint = _as_depot_hint(hint_source)
+    if hint and hint != target:
+        return make_scope(hint[0], hint[1], target[0], target[1], resolved)
+    return None
+
+
+def _has_inbound_target_receipt(rows, target):
+    """STOCK_LEDGER hedef bacağında yönü doğru en az bir nakil var mı?"""
+    for raw in rows:
+        stock = (text(raw.get('plant')), text(raw.get('dy')))
+        if stock != target:
+            continue
+        move = text(raw.get('movement')).upper()
+        if move not in MOVEMENTS:
+            continue
+        try:
+            signed_qty = decimal(raw.get('qty'))
+        except ValueError:
+            continue
+        # reconcile_rows STOCK_LEDGER hedef kuralı: signed * MOVEMENTS[move] >= 0
+        if signed_qty * MOVEMENTS[move] >= 0 and signed_qty != 0:
+            return True
+    return False
+
+
+def _count_single_leg_target_receipt(connection, rows, material, target_uy, target_dy, uom):
+    """F-010: tek stok bacağı = keşif hedefi → inbound miktarı (kaynak uydurulmaz).
+
+    Birim MB52/keşif (preferred uom) ile doğrulanır. 0/2+/belirsiz → None.
+    """
+    target = (text(target_uy), text(target_dy))
+    resolved = unit(uom)
+    if not all(target) or not resolved:
+        return None
+    legs = {(text(r.get('plant')), text(r.get('dy'))) for r in rows
+            if text(r.get('plant')) and text(r.get('dy'))}
+    if legs != {target}:
+        return None
+    needs_master = any(r.get('uom_layout') == 'MASTER_BASE_REQUIRED' for r in rows)
+    if needs_master:
+        filled = master_unit(connection, material, target_uy)
+        if not filled or filled != resolved:
+            return None
+    total, events = Decimal(0), 0
+    for raw in rows:
+        stock = (text(raw.get('plant')), text(raw.get('dy')))
+        if stock != target:
+            continue
+        move = text(raw.get('movement')).upper()
+        if move not in MOVEMENTS:
+            continue
+        if not text(raw.get('doc')):
+            return None
+        try:
+            signed_qty = decimal(raw.get('qty'))
+        except ValueError:
+            return None
+        if signed_qty * MOVEMENTS[move] < 0:
+            return None
+        row_uom = resolved if raw.get('uom_layout') == 'MASTER_BASE_REQUIRED' else unit(raw.get('uom'))
+        if row_uom and row_uom != resolved:
+            return None
+        # STOCK_LEDGER hedef: ham işaretli miktar (reconcile_rows ile aynı).
+        total += signed_qty
+        events += 1
+    if events <= 0 or total <= EPS:
+        return None
+    return {
+        'verified': True, 'found': True, 'actualQty': float(total), 'events': events,
+        'scopeEvidence': 'SINGLE_LEG_TARGET_RECEIPT',
+        'scope': {'target_uy': target[0], 'target_dy': target[1], 'uom': resolved},
+    }
+
+
+def _committed_scope_for_target(committed_scope, target_uy, target_dy, uom):
+    """COMMITTED Kaynak/Hedef — hedef keşif deposuyla eşleşirse kapsam."""
+    if not committed_scope:
+        return None
+    scope = make_scope(
+        committed_scope.get('source_uy'), committed_scope.get('source_dy'),
+        committed_scope.get('target_uy'), committed_scope.get('target_dy'),
+        committed_scope.get('uom') or uom)
+    target = (text(target_uy), text(target_dy))
+    if (scope['target_uy'], scope['target_dy']) != target:
+        return None
+    if not all(scope[k] for k in _SCOPE_KEYS):
+        return None
+    if (scope['source_uy'], scope['source_dy']) == target:
+        return None
+    if unit(uom) and scope['uom'] != unit(uom):
+        return None
+    out = dict(scope)
+    cid = text(committed_scope.get('historicalControlId') or committed_scope.get('KontrolID'))
+    if cid:
+        out['historicalControlId'] = cid
+    out['scopeEvidence'] = 'VERIFIED_COMMITTED_RECORD_SCOPE'
+    return out
 
 
 def _zmm048_source_hint(connection, reservation, material, target_uy, target_dy):
@@ -198,7 +320,6 @@ def _zmm048_source_hint(connection, reservation, material, target_uy, target_dy)
     if len(sources) != 1:
         return None
     return sources.pop()
-
 
 def reconcile_rows(rows, reservation, material, approved_qty, scope):
     try:
@@ -402,8 +523,18 @@ def reconcile_connection(connection, reservation, material, approved_qty=0, scop
             else:
                 # ZMM048 düşmüş tamamlanmış nakil: yalnız stok bacakları tekil
                 # kaynak+hedef olarak sağlanan kapsamla birebir örtüşüyorsa kabul.
+                # Tek bacak = hedef: kaynak COMMITTED/kapasite hint ile doluysa
+                # (MB51'de kaynak uydurulmaz) F-010 keşif fiili için kabul.
+                single_target = (
+                    all(scope.get(k) for k in _SCOPE_KEYS)
+                    and legs == {(scope['target_uy'], scope['target_dy'])}
+                    and (scope['source_uy'], scope['source_dy']) != (scope['target_uy'], scope['target_dy'])
+                )
                 if unique_legs:
                     scope.update(stockLedgerScopeVerified=True,scopeEvidence='UNIQUE_STOCK_LEGS')
+                elif single_target:
+                    scope.update(stockLedgerScopeVerified=True,
+                                 scopeEvidence=scope.get('scopeEvidence') or 'SINGLE_LEG_TARGET_RECEIPT')
                 else:
                     return unknown('Teslim eden depo MB51 çıktısında yok; benzersiz rezervasyon veya doğrulanmış kayıt kapsamı gerekli.')
             if any(r.get('uom_layout')=='MASTER_BASE_REQUIRED' for r in rows):
@@ -443,13 +574,18 @@ _EMPTY_DEPOT_ISSUED = (
 )
 
 
-def depot_discovery_issued(connection, material, target_uy, target_dy, uom):
+def depot_discovery_issued(connection, material, target_uy, target_dy, uom,
+                           source_hint=None, committed_scope=None,
+                           committed_scope_for=None):
     """Closed MB51 receipts for keşif remaining (F-010).
 
     No inbound transfer evidence ⇒ verified 0 (never delivered). Ambiguous or
     partial routes stay unverified — capacity must not invent a balance.
     """
-    result = depot_actual(connection, material, target_uy, target_dy, uom)
+    result = depot_actual(
+        connection, material, target_uy, target_dy, uom,
+        source_hint=source_hint, committed_scope=committed_scope,
+        committed_scope_for=committed_scope_for)
     if result.get('verified'):
         return result
     err = text(result.get('error'))
@@ -465,11 +601,54 @@ def depot_discovery_issued(connection, material, target_uy, target_dy, uom):
     return result
 
 
-def depot_actual(connection, material, target_uy, target_dy, uom):
+def _resolve_mb51_primary_scope(connection, reservation, material, rows,
+                                target_uy, target_dy, uom, source_hint=None,
+                                committed_scope=None, committed_scope_for=None):
+    """ZMM048 yokken kapsam merdiveni: COMMITTED → 2 bacak → tek bacak+hint.
+
+    Kaynak MB51'den uydurulmaz. Dönüş: (scope_dict | None, single_leg_result | None).
+    single_leg_result doluysa F-010 yalnız hedef fiili sayılmıştır (kaynak yok).
+    """
+    per_res = None
+    if committed_scope_for is not None:
+        try:
+            per_res = committed_scope_for(reservation, material)
+        except Exception:
+            per_res = None
+    committed = _committed_scope_for_target(
+        per_res if per_res is not None else committed_scope,
+        target_uy, target_dy, uom)
+    if committed:
+        return committed, None
+    zmm_hint = _zmm048_source_hint(connection, reservation, material, target_uy, target_dy)
+    hint = zmm_hint or _as_depot_hint(source_hint)
+    scope = scope_from_stock_legs(rows, target_uy, target_dy, uom, hint_source=hint)
+    if scope:
+        return scope, None
+    scope = scope_from_single_leg_target(
+        rows, target_uy, target_dy, uom, hint_source=hint)
+    if scope:
+        if hint and _as_depot_hint(hint) == (scope['source_uy'], scope['source_dy']):
+            scope = dict(scope)
+            scope['scopeEvidence'] = 'SINGLE_LEG_TARGET_RECEIPT'
+        return scope, None
+    counted = _count_single_leg_target_receipt(
+        connection, rows, material, target_uy, target_dy, uom)
+    if counted:
+        return None, counted
+    return None, None
+
+
+def depot_actual(connection, material, target_uy, target_dy, uom,
+                 source_hint=None, committed_scope=None, committed_scope_for=None):
     """Read-only depot receipt total; reuse transfer validation for each route.
 
     An unresolved contributing reservation invalidates the whole total, rather
     than silently returning a partial amount. Project attribution is not inferred.
+
+    ZMM048 yokken MB51-öncelikli merdiven (Halit / DTK-67): COMMITTED Kaynak/Hedef
+    → iki stok bacağı → tek bacak hedef inbound (+ isteğe bağlı kaynak hint).
+    F-010 formülü değişmez; kaynak deposu MB51'den uydurulmaz.
     """
     material, target_dy, target_uy = text(material), text(target_dy), text(target_uy)
     if not target_uy:
@@ -502,12 +681,19 @@ def depot_actual(connection, material, target_uy, target_dy, uom):
                 scope = scope_from_reservation(
                     connection, reservation, material,
                     target_uy=target_uy, target_dy=target_dy, preferred_uom=uom)
+                single_leg = None
             except ValueError as exc:
-                # Tamamlanmış rezervasyon ZMM048'den silinmiş olabilir; bilinen
-                # hedef depo + tek diğer stok bacağı ile kapsamı kurtar.
-                # Çok hedefli/gürültülü bacaklarda ZMM048 kaynak ipucu kullan.
-                hint = _zmm048_source_hint(connection, reservation, material, target_uy, target_dy)
-                scope = scope_from_stock_legs(rows, target_uy, target_dy, uom, hint_source=hint)
+                # MB51-öncelikli merdiven: COMMITTED → 2 bacak → tek bacak hedef.
+                scope, single_leg = _resolve_mb51_primary_scope(
+                    connection, reservation, material, rows,
+                    target_uy, target_dy, uom,
+                    source_hint=source_hint, committed_scope=committed_scope,
+                    committed_scope_for=committed_scope_for)
+                if single_leg:
+                    total += decimal(single_leg['actualQty'])
+                    events += single_leg['events']
+                    routes_count += 1
+                    continue
                 if not scope:
                     return unknown(str(exc))
             if not scope.get('uom'):

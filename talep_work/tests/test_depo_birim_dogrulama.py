@@ -249,6 +249,89 @@ class DepoBirimDogrulamaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mb51.scope_from_reservation(c, 'R-BAD', mat, preferred_uom='KG')
 
+    def _stock_ledger_single_target(self, c, reservation, material, tgt, qty=4000.0):
+        """Tek stok bacağı = hedef (311 inbound) — ZMM048/kaynak yok."""
+        c.execute(
+            """INSERT INTO mb51(doc,date,posting_date,movement,material_code,qty,uom,plant,dy,
+               reservation,target_dy,target_plant,doc_year,doc_item,source_plant,source_dy,
+               route_layout,uom_layout) VALUES
+               ('D1','2026-01-01','2026-01-02','311',?,?, '',?,?,?,'','','2026','1','','','STOCK_LEDGER','MASTER_BASE_REQUIRED')""",
+            (material, qty, tgt[0], tgt[1], reservation))
+
+    def test_single_leg_311_without_zmm048_counts_discovery(self):
+        """DTK-67: ZMM048 yok + tek bacak 311 hedef → discoveryGiven artar (toast yok)."""
+        c = self._connection()
+        mat = '5100141033'
+        c.execute("INSERT INTO depots VALUES ('6510','Y227','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6510','Y227',1000)")
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','ADT','YENI',10,100)", (mat,))
+        c.execute("""INSERT INTO kesif VALUES
+            ('Y227',?,'K','AD','',10000,10000,0,0,'KET_Verileri',1)""", (mat,))
+        self._stock_ledger_single_target(c, 'R-311', mat, ('6510', 'Y227'), 3500)
+        out = facts.read_facts(
+            c,
+            {'targetUY': '6510', 'targetDY': 'Y227', 'sourceUY': '6510',
+             'materials': [{'materialCode': mat}]},
+            [],
+            {},
+        )
+        row = out['materials'][mat]
+        self.assertEqual(row['discoveryGiven'], 3500.0)
+        self.assertEqual(row['discoveryRemaining'], 6500.0)
+        self.assertEqual(row['uom'], 'AD')
+
+    def test_single_leg_with_source_hint_reconciles(self):
+        """Kapasite sourceUY/DY hint + tek bacak hedef → kaynak uydurulmadan kapsam."""
+        c = self._connection()
+        mat = '5100141033'
+        c.execute("INSERT INTO depots VALUES ('6520','Y206','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6520','Y206',1000)")
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','M','YENI',10,100)", (mat,))
+        c.execute("INSERT INTO mb52 VALUES (?,'6520','M','YENI',5,50)", (mat,))
+        c.execute("""INSERT INTO kesif VALUES
+            ('Y206',?,'K','M','',9000,9000,0,0,'KET_Verileri',1)""", (mat,))
+        self._stock_ledger_single_target(c, 'R-HINT', mat, ('6520', 'Y206'), 2000)
+        out = facts.read_facts(
+            c,
+            {'targetUY': '6520', 'targetDY': 'Y206', 'sourceUY': '6510', 'sourceDY': 'Y200',
+             'materials': [{'materialCode': mat}]},
+            [],
+            {},
+        )
+        row = out['materials'][mat]
+        self.assertEqual(row['discoveryGiven'], 2000.0)
+        self.assertEqual(row['discoveryRemaining'], 7000.0)
+
+    def test_single_leg_committed_scope_counts(self):
+        """COMMITTED Kaynak/Hedef merdiveni (ZMM048 yok, tek bacak)."""
+        c = self._connection()
+        mat = '5100141033'
+        self._stock_ledger_single_target(c, 'R-COM', mat, ('6520', 'Y206'), 1500)
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','M','YENI',10,100)", (mat,))
+        c.execute("INSERT INTO mb52 VALUES (?,'6520','M','YENI',5,50)", (mat,))
+        committed = {
+            'source_uy': '6510', 'source_dy': 'Y200',
+            'target_uy': '6520', 'target_dy': 'Y206', 'uom': 'M',
+            'historicalControlId': 'CTL-TEST-1',
+        }
+        result = mb51.depot_actual(
+            c, mat, '6520', 'Y206', 'M', committed_scope=committed)
+        self.assertTrue(result.get('verified'))
+        self.assertEqual(result.get('actualQty'), 1500.0)
+
+    def test_single_leg_uom_conflict_fail_closed(self):
+        """Tek bacakta keşif birimi ≠ MB52 → fail-closed (toast)."""
+        c = self._connection()
+        mat = '5100141033'
+        c.execute("INSERT INTO depots VALUES ('6510','Y227','K')")
+        c.execute("INSERT INTO zmm098 VALUES ('6510','Y227',1000)")
+        c.execute("INSERT INTO mb52 VALUES (?,'6510','ADT','YENI',10,100)", (mat,))
+        # Keşif M, MB52 AD → read_facts birim guard önce patlar; depot_actual ayrı.
+        self._stock_ledger_single_target(c, 'R-UOM1', mat, ('6510', 'Y227'), 100)
+        result = mb51.depot_actual(c, mat, '6510', 'Y227', 'M')
+        self.assertFalse(result.get('verified'))
+        self.assertIn('kaynak-hedef depo ve birim', result.get('error') or '')
+
 
 if __name__ == '__main__':
     unittest.main()
