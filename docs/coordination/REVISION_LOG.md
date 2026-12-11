@@ -7,7 +7,15 @@
 - CSS: gizli şerit + notch `margin-top` düzeltmesi (`:has(.work-report26-tabs[hidden])`).
 - Metin: «Sol menüden rapor…»; yardım adımları güncellendi. F-010 / Tesis ekstra paneller / `tesisHistory` / `finalRecord` dokunulmadı.
 - Test: `test_menu_ia_restructure.MenuIaRestructureTests.test_ops_report_tabs_hidden_sidebar_owns_page`.
-- PR branch: `cursor/ops-sekme-kaldir-4cc8` (merge yok).
+- Merged: PR #56 → `main`.
+
+## MB51-STALL-001 — 2026-12-11 — Cold MB51 post-insert stall (DTK-76)
+
+- Halit onay: diag `docs/diag-mb51-index-stall.md` → **Uygula**; ardından «ikisini de merge».
+- Kök: insert bitmiş (`MB51 indeks · N`); progress’siz `_retain_mb51_history` (full-reload/schema) veya UNC `_estimate_row_total`.
+- Kod: cold/full-reload’da retain **atla**; incremental retain öncesi progress + `ix_mb51_retain_key`; estimate heartbeat + 8s bütçe/heuristik; MONITOR soft = `usable||building`.
+- Dosyalar: `indexed_engine.py`, `app.js`. Test: `test_mb51_history_retain`, `test_tani_live_loading`, `test_monitor_kesif_ops`.
+- #56 sonrası docs çakışması çözülerek main’e alındı. F-010 / ortak yazılabilir SQLite dokunulmadı.
 
 ## SIFIRDAN-0DB-001 — 2026-12-11 — Sıfırdan 0-DB seed / Excel fark kilidi (DTK-74)
 

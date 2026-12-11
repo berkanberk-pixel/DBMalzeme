@@ -1,13 +1,21 @@
 # Kullanıcının teyit ettiği hedefler
 
-## Ops sağ sekmeleri kaldırma — 2026-12-11 (Halit: «Uygula»)
+## Ops sağ sekmeleri kaldırma — 2026-12-11 (Halit: «Uygula» + merge)
 
-Plan: Project `docs/ops-sekme-kaldir-plan.md` (S1, chrome kalsın).
+Plan: Project `docs/ops-sekme-kaldir-plan.md` (S1, chrome kalsın). Merged: PR #56.
 
 1. Ket / Bakım / Tesis / Led sağdaki yatay rapor sekmeleri **kalkar**; sol menü tek seçici.
 2. Filtre / KPI / overview chrome **kalır** (öneri A).
 3. `openOpsReportTab` yolu korunur; Fark Listesi menüde yok; Tesis ekstra paneller dokunulmaz.
-4. Kod PR ayrı; merge kullanıcı/koordinatör onayıyla.
+
+## MB51 INDEX stall düzeltmesi — 2026-12-11 (Halit: «Uygula» + merge)
+
+Diag: Project `docs/diag-mb51-index-stall.md`. Halit: #56 + #57 birlikte merge.
+
+1. Cold/full-reload’da `_retain_mb51_history` atlanır; incremental’da progress + indeks.
+2. `_estimate_row_total` heartbeat + süre bütçesi.
+3. MONITOR soft: `usable` veya `building` (+ sourceAccess OK).
+4. Ops sekmeleri ayrı (#56); stall fix bu kararın kodu.
 
 ## Sıfırdan yükleme 0-DB → Excel — 2026-12-11 (Halit: «uygula»)
 
