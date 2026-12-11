@@ -3,7 +3,9 @@
 
 Model (Halit onay):
 - Merkezde yazılabilir ortak SQLite YOK; yalnız yayımlanmış salt-okunur artifact.
-- İlk boot: yerel ACTIVE yok/bozuksa merkez snapshot'tan seed.
+- Sıfırdan yükleme (yerel ACTIVE yok/bozuk): ilk veriler 0-Database seed.
+- Seed yok/fail → cold Excel/UNC rebuild (seededFromCentral=0); dump’ta INDEX MB51 cold.
+- Farklılıklar (ACTIVE vs ağ Excel adayı): async forceScan + accept / sessiz accept.
 - Kaynak değişince: yerel incremental rebuild → sonra merkezi snapshot güncelle.
 - Çakışmada güncellik (built_at / source_digest) kazanır.
 - Karar kayıtları bu modülde değil; COMMITTED paketleri paralel kalır.
