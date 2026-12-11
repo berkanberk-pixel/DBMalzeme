@@ -1,5 +1,14 @@
 # Revizyon günlüğü
 
+## F010-MB51-SCOPE-001 — 2026-12-11 — MB51-öncelikli kapsam (ZMM048 gap / DTK-67)
+
+- Halit onayı: Tesis hariç MB51 fiili kesin otorite; ZMM048 sürekli düşer — keşif düşümü ZMM048’e tam bazlanmamalı. Önceki «ZMM048 geri getir / iki bacak temizle» tavsiyesi iptal.
+- Toast `5100141033: … tek bir kaynak-hedef depo ve birim doğrulanamadı`: ZMM048 0 + STOCK_LEDGER tek bacak 311’de fail-closed ürün boşluğuydu.
+- Kod: `mb51_reconciliation` — ZMM048 yokken merdiven COMMITTED Kaynak/Hedef → `scope_from_stock_legs` (2 bacak) → tek bacak hedef inbound (`SINGLE_LEG_TARGET_RECEIPT` / `_count_single_leg_target_receipt`); kaynak MB51’den uydurulmaz. `capacity_source_facts` isteğe bağlı `sourceUY/sourceDY` hint.
+- F-010 formülü aynı: `Kalan = Keşif − doğrulanmış MB51 fiili (− bekleyen onay evaluate’de)`.
+- Test: `tests.test_depo_birim_dogrulama` (tek bacak 311, hint, COMMITTED, UOM fail-closed + 2 bacak/3+ regresyon) + `tests.test_kesif_mb51_remaining` OK.
+- Plan: store `docs/mb51-primary-scope-zmm048-gap.md`. PR branch: `cursor/mb51-primary-scope-zmm048-c69b` (merge yok).
+
 ## HIZ-006 — 2026-12-11 — ZMM048 kalemli keyed row delta (F-003)
 
 - Kullanıcı isteği (DTK-69): hız paketi sonrası dilim; doğruluk/istikrar; progressive; F-010/MB51 kuralı sessiz değişmesin; #50/#51 dokunulmasın.
