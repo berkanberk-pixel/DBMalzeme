@@ -1,5 +1,12 @@
 # Revizyon günlüğü
 
+## MENU-IA-OPS-001 — 2026-12-11 — Ket/Bakım/Tesis/Led alt menü veri yükleme (DTK-72)
+
+- Halit: #53 sonrası Ket/Bakım/Tesis/Led altında sayfa/veri yok; önceki gibi listelensin; veri duruyor; rapor sekmeleri kalsın; `finalRecord` korunsun.
+- Kök neden: M2 alt menüleri `q28-virtual` düğmeleri (`data-view` + `data-report-tab`); orijinal `ops*` nav `replaceChildren` ile DOM’dan düşüyor. `navTo` ilk `.nav-item[data-view=ops*]` olarak virtual’ı tıklıyor → `initNav`/`loadWorkOperations` çalışmıyor (öz yineleme riski).
+- Düzeltme: kullanılmayan ops orijinallerini `#q28-nav-stash`’e al; `navTo`/`navNode` yalnız `q28-menu-original` / non-virtual; ardından rapor sekmesi. Veri/API/formül değişmez.
+- Test: `test_menu_ia_restructure` (+ ops stash/navNode). PR: `cursor/ops-submenu-load-fix-e383` (merge yok).
+
 ## MENU-IA-001 — 2026-12-11 — Menü yeniden yapılandırma (Halit Uygula)
 
 - Halit: plan `docs/menu-restructure-plan.md` + deltalar — **Uygula**.
