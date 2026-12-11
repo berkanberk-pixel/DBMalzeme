@@ -58,23 +58,49 @@ def set_build_progress(*, phase:str='', source:str='', file:str='', path:str='',
         })
 
 
-def _estimate_row_total(file_info:Dict[str,Any])->int:
-    """Hızlı satır tahmini (newline sayımı); UI ilerleme paydası için."""
+# UNC/SMB üzerinde tam newline tarama sessizce saatlerce sürebilir (DTK-76).
+_ESTIMATE_BUDGET_SEC=8.0
+_ESTIMATE_HEARTBEAT_SEC=0.75
+
+
+def _estimate_row_total(file_info:Dict[str,Any], heartbeat=None)->int:
+    """Hızlı satır tahmini (newline sayımı); UI ilerleme paydası için.
+
+    heartbeat(rows_seen, *, partial=False) isteğe bağlı; bütçe aşımında boyut
+    heuristiğine düşer (tam sayım şart değil — payda yaklaşık).
+    """
     try:
         p=Path(file_info.get('path') or '')
         if not p.is_file():
             return 0
-        # Çok büyük dosyalarda tam sayım pahalı değil (binary chunk); yine de üst sınır.
+        start=max(0,int(file_info.get('headerRow') or 0))
+        size=0
+        try:size=int(p.stat().st_size or 0)
+        except Exception:size=0
         total=0
+        nbytes=0
+        t0=time.monotonic()
+        last_hb=t0
         with p.open('rb') as fh:
             while True:
                 chunk=fh.read(1024*1024)
                 if not chunk:
                     break
+                nbytes+=len(chunk)
                 total+=chunk.count(b'\n')
+                now=time.monotonic()
+                if heartbeat and (now-last_hb)>=_ESTIMATE_HEARTBEAT_SEC:
+                    last_hb=now
+                    try:heartbeat(max(0,total-start-1), partial=True)
+                    except Exception:pass
                 if total>50_000_000:
                     break
-        start=max(0,int(file_info.get('headerRow') or 0))
+                if (now-t0)>=_ESTIMATE_BUDGET_SEC:
+                    # Okunan dilimden ortalama satır uzunluğu ile kalanı tahmin et.
+                    if nbytes>0 and size>nbytes and total>0:
+                        avg=max(1.0, float(nbytes)/float(total))
+                        total=int(size/avg)
+                    break
         # başlık + boş satırlar için kaba düzeltme
         return max(0, total - start - 1)
     except Exception:
@@ -233,16 +259,29 @@ _PROGRESS_CTX=threading.local()
 
 
 def _begin_file_progress(source:str, file_info:Dict[str,Any], phase:str='okuma')->int:
-    total=_estimate_row_total(file_info)
     path=str(file_info.get('path') or '')
     name=str(file_info.get('name') or (Path(path).name if path else '') or '')
+    src=str(source or '').upper()
+    label=_progress_path_label(file_info)
+    # Tahmin bitmeden UI eski (örn. MB51 indeks · N) mesajında kalmasın (DTK-76).
     set_build_progress(
-        phase=phase, source=str(source or '').upper(), file=name, path=_progress_path_label(file_info),
+        phase=phase, source=src, file=name, path=label,
+        row=0, total=0, detail=f'satır tahmini · {name}' if name else 'satır tahmini', active=True,
+    )
+    def _hb(rows_seen:int, *, partial:bool=False):
+        tip=f'satır tahmini · {max(0,int(rows_seen))}+'+(f' · {name}' if name else '')
+        set_build_progress(
+            phase=phase, source=src, file=name, path=label,
+            row=max(0,int(rows_seen)), total=max(0,int(rows_seen)), detail=tip, active=True,
+        )
+    total=_estimate_row_total(file_info, heartbeat=_hb)
+    set_build_progress(
+        phase=phase, source=src, file=name, path=label,
         row=0, total=total, detail=f'{phase} · {name}' if name else phase, active=True,
     )
-    _PROGRESS_CTX.source=str(source or '').upper()
+    _PROGRESS_CTX.source=src
     _PROGRESS_CTX.file=name
-    _PROGRESS_CTX.path=_progress_path_label(file_info)
+    _PROGRESS_CTX.path=label
     _PROGRESS_CTX.phase=phase
     _PROGRESS_CTX.total=total
     _PROGRESS_CTX.last_emit=0
@@ -1229,14 +1268,28 @@ def retarget_active_signature(app_dir: Path, sources: Dict[str, Any]) -> Dict[st
 
 
 def _retain_mb51_history(c:sqlite3.Connection, previous_db:Path)->int:
-    """Yeni MB51 özetinde olmayan belge satırlarını önceki indeksten koru (tarih filtresi daralması)."""
+    """Yeni MB51 özetinde olmayan belge satırlarını önceki indeksten koru (tarih filtresi daralması).
+
+    Yalnız incremental MB51 tablo-reload sonrası çağrılmalı. Cold/full-reload veya
+    şema uyumsuz previous üzerinde çalıştırmak indekssiz ~N×N NOT EXISTS ile saatlerce
+    takılır (DTK-76). Çağrı öncesi ix_mb51_retain_key ile anti-join hızlanır.
+    """
     previous_db=Path(previous_db)
     if not previous_db.is_file():
         return 0
     attached=False
     try:
+        set_build_progress(
+            phase='index', source='MB51', file='', path=previous_db.name,
+            row=0, total=0, detail='MB51 geçmiş korunuyor', active=True,
+        )
         c.execute('ATTACH DATABASE ? AS prev', (str(previous_db),))
         attached=True
+        # Finalize indeksinden önce anti-join; yoksa 339k×339k nested loop.
+        c.execute(
+            'CREATE INDEX IF NOT EXISTS ix_mb51_retain_key '
+            'ON mb51(doc,doc_year,doc_item,movement,plant,dy)'
+        )
         c.execute('''
             INSERT INTO mb51(
               doc,date,posting_date,movement,material_code,material_desc,material_group,material_group_desc,
@@ -1378,11 +1431,20 @@ def build_engine(app_dir:Path,sources:Dict[str,Any],build_parquet:bool=True,
                     detail='dosya yazılıyor' if source_u=='KESIFLER' else f'{source_u} indeks · {n} satır', active=True,
                 )
                 stats['sources'][Path(f['path']).name]={'source':source_u,'role':role,'rows_indexed':n}
-            if source_u=='MB51' and previous_db.is_file():
+            # Cold/full-reload: yeni özet dosyadan yazıldı; previous ile kuadratik retain yok (DTK-76).
+            # Incremental MB51 tablo-reload: tarih daralmasında previous satırları koru.
+            if (
+                source_u=='MB51' and previous_db.is_file() and use_incremental
+                and previous_schema==INDEX_SCHEMA_VERSION
+            ):
                 retained=_retain_mb51_history(c, previous_db)
                 stats['retainedMb51']=retained
                 if retained:
                     stats['sources'].setdefault('_mb51_history',{})['retained_rows']=retained
+                elif not stats.get('retainedMb51'):
+                    stats['sources'].setdefault('_mb51_history',{})['skipped']='no-rows'
+            elif source_u=='MB51' and previous_db.is_file() and not use_incremental:
+                stats['sources'].setdefault('_mb51_history',{})['skipped']='full-reload'
         set_build_progress(phase='yazma', source='INDEX', file='talep_index.sqlite', path=str(index_db.name), row=0, total=0, detail='SQLite yazılıyor', active=True)
         _finalize(c);quality=_quality_checks(c,sources or {})
         c.execute('DELETE FROM meta')

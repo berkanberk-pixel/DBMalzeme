@@ -57,10 +57,13 @@ class ClientMonitorSoftTests(unittest.TestCase):
     def test_app_logs_soft_when_engine_usable(self):
         js = (ROOT / 'app.js').read_text(encoding='utf-8')
         poll = js[js.index('async function pollSourceUpdateStatus'):js.index('async function sourceUpdateChoice')]
-        self.assertIn("logSourceOp('MONITOR',usable?'soft'", poll)
+        # DTK-76: soft = usable OR building (cold INDEX usable=0 iken timeout yok).
+        self.assertIn("logSourceOp('MONITOR',soft?'soft'", poll)
+        self.assertIn('const soft=usable||building', poll)
         self.assertIn('/api/files?monitor=1&ts=', poll)
         self.assertIn('45000', poll)
         self.assertIn('engine usable — poll gecikti', poll)
+        self.assertIn('engine building — poll gecikti', poll)
 
     def test_monitor_stamp_uses_light_engine(self):
         py = (ROOT / 'server.py').read_text(encoding='utf-8')
