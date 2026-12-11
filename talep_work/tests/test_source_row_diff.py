@@ -123,7 +123,38 @@ class SourceAccessStateTests(unittest.TestCase):
         self.assertFalse(access['readOnly'])
         self.assertEqual(access['missing'], [])
         self.assertIn('KESIFLER', access['candidateMissing'])
-        self.assertTrue(access['networkNote'])
+        self.assertFalse(access.get('candidateScanPending'))
+        self.assertIn('ağ adayı eksik', access['networkNote'])
+        self.assertIn('KESIFLER', access['networkNote'])
+
+    def test_light_boot_does_not_claim_all_candidates_missing(self):
+        """Progressive/light ACTIVE snapshot has no UNC scan yet — not a product fault toast."""
+        sys.path.insert(0, str(ROOT))
+        import server as srv
+
+        cfg = {'_candidate_sources': {}, '_light_snapshot': True, '_candidate_scan_pending': True}
+        sources = {name: {'files': [{'path': 'x'}], 'origin': 'central-source-cache'} for name in srv.SOURCE_NAMES}
+        engine = {'ready': True, 'building': False, 'usable': True, 'status': 'READY',
+                  'buildId': 'B1', 'indexSourceDigest': 'd'}
+        access = srv.source_access_state(cfg, sources, engine)
+        self.assertTrue(access['current'], access)
+        self.assertFalse(access['readOnly'])
+        self.assertTrue(access.get('candidateScanPending'))
+        self.assertEqual(access['candidateMissing'], [])
+        self.assertNotIn('ağ adayı eksik', access.get('networkNote') or '')
+
+    def test_async_refresh_empty_candidates_not_network_missing(self):
+        sys.path.insert(0, str(ROOT))
+        import server as srv
+
+        cfg = {'_candidate_sources': {}, '_async_refresh': True, '_light_snapshot': True}
+        sources = {name: {'files': [{'path': 'x'}]} for name in srv.SOURCE_NAMES}
+        engine = {'ready': True, 'building': False, 'usable': True, 'status': 'READY',
+                  'buildId': 'B1', 'indexSourceDigest': 'd'}
+        access = srv.source_access_state(cfg, sources, engine)
+        self.assertTrue(access.get('candidateScanPending'))
+        self.assertEqual(access['candidateMissing'], [])
+        self.assertNotIn('ağ adayı eksik', access.get('networkNote') or '')
 
     def test_missing_active_kesif_with_usable_index_stays_writable(self):
         """Usable local/central index must not flip salt-okunur for partial ACTIVE CSV meta."""
